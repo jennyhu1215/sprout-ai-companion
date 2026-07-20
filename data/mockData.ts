@@ -1,4 +1,4 @@
-// app/data/mockData.ts
+// data/mockData.ts
 
 export const mockUser = {
   name: 'Emma',
@@ -8,7 +8,7 @@ export const mockUser = {
 export const mockAIMemory = {
   greeting: 'Good morning! 🌱',
   memoryMessage:
-    'I remember math felt tricky last week. Should we tackle it together first?',
+    'I remembered something... Last Tuesday math took longer than we expected. Should we do it first today?',
   badge: 'Growing Together',
 };
 
