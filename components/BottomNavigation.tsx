@@ -6,7 +6,7 @@ import { usePathname } from 'next/navigation';
 
 const tabs = [
   { id: 'home', label: 'Home', icon: '🏠', href: '/' },
-  { id: 'chat', label: 'Chat', icon: '💬', href: '/chat' },
+  { id: 'chat', label: 'Sprout', icon: '💬', href: '/sprout' },
   { id: 'tree', label: 'Growth Tree', icon: '🌳', href: '/tree' },
   { id: 'journal', label: 'Journal', icon: '📖', href: '/journal' },
   { id: 'parent', label: 'Parent', icon: '👨‍👩‍👦', href: '/parent', disabled: false }, // 改为可用，展示占位页

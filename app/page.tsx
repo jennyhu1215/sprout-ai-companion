@@ -10,6 +10,9 @@ import TodayAdventureCard from '@/components/TodayAdventureCard';
 import TodayGrowth from '@/components/TodayGrowth';
 import BottomNavigation from '@/components/BottomNavigation';
 import PlanningGuidance from "@/components/PlanningGuidance";
+import { getMockReply } from '@/lib/mockAI';
+import MissionCard from "@/components/MissionCard";
+import { generatePlan } from "@/lib/mockPlanner";
 
 type AvatarState =
   | 'idle'
@@ -60,6 +63,8 @@ export default function Home() {
     "Hi Emma! Ready to grow together today?"
   );
 
+  const [missions, setMissions] = useState(generatePlan(""));
+
   const randomGreeting = () => {
     const random =
       idleMessages[Math.floor(Math.random() * idleMessages.length)];
@@ -101,6 +106,43 @@ export default function Home() {
     }, 1200);
   };
 
+  const handlePlanSubmit = (userInput: string) => {
+  // Avatar starts thinking
+  setAvatarState("thinking");
+
+  setBubbleText("Hmm... Let me think about today's plan...");
+
+  // Simulate AI thinking
+  setTimeout(() => {
+    const reply = getMockReply(userInput);
+
+    setBubbleText(reply);
+
+    // Avatar reacts to the AI response
+    if (
+      reply.includes("Great") ||
+      reply.includes("You've got this") ||
+      reply.includes("grown") ||
+      reply.includes("Proud")
+    ) {
+      setAvatarState("cheering");
+    } else if (
+      reply.includes("remember") ||
+      reply.includes("think") ||
+      reply.includes("plan")
+    ) {
+      setAvatarState("thinking");
+    } else {
+      setAvatarState("waving");
+    }
+
+    // Return to idle
+    setTimeout(() => {
+      setAvatarState("idle");
+    }, 2500);
+  }, 1200);
+};
+
   const handleTaskComplete = () => {
     setAvatarState('cheering');
 
@@ -138,6 +180,10 @@ export default function Home() {
           />
 
         </div>
+
+        <PlanningGuidance
+          onSubmit={handlePlanSubmit}
+        />
 
         <TodayAdventureCard
           onTaskComplete={handleTaskComplete}
