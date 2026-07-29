@@ -5,7 +5,7 @@ import Image from 'next/image';
 import Link from "next/link";
 import { useGrowth } from '@/features/growth/GrowthProvider';
 import { buildAdventureCompletion, careGiftEmoji, careGiftLabels } from '@/features/growth/growthLogic';
-import type { AdventureCompletion } from '@/features/growth/types';
+import type { AdventureCompletion, PlanningGrowth, PlanningStage } from '@/features/growth/types';
 
 
 // --- TYPES ---
@@ -31,10 +31,13 @@ interface Task {
 
 interface ChatApiResponse {
   reply: string;
+  stage: PlanningStage;
+  finished: boolean;
   tasks: {
     title: string;
     estimatedMinutes: number;
   }[];
+  growth: PlanningGrowth | null;
 }
 
 const confettiColors = ['#8CB369', '#DDEBCF', '#3D5A2B', '#fbbf24', '#f87171', '#60a5fa'];
@@ -51,22 +54,18 @@ const confettiPieces = Array.from({ length: 60 }, (_, index) => {
   };
 });
 
-function buildFallbackPlan(userText: string): ChatApiResponse {
-  const taskTitles = userText
-    .split(',')
-    .map((item) => item.trim())
-    .filter(Boolean)
-    .slice(0, 3);
+function buildPlanningHistory(messages: Message[], nextUserText: string) {
+  const nextMessages = [
+    ...messages,
+    { id: 'pending-user-message', sender: 'user' as const, text: nextUserText },
+  ].filter((message) => !message.id.includes('sprout-error'));
+  const firstUserIndex = nextMessages.findIndex((message) => message.sender === 'user');
+  const planningMessages = firstUserIndex === -1 ? nextMessages : nextMessages.slice(firstUserIndex);
 
-  const titles = taskTitles.length > 0 ? taskTitles : ['Start with one small task', 'Take a gentle break', 'Finish with one proud step'];
-
-  return {
-    reply: "I made a gentle path from what you shared. Let's take it one small step at a time.",
-    tasks: titles.map((title, index) => ({
-      title,
-      estimatedMinutes: index === 0 ? 20 : 15,
-    })),
-  };
+  return planningMessages.slice(-12).map((message) => ({
+    role: message.sender === 'user' ? 'user' : 'assistant',
+    content: message.text,
+  }));
 }
 
 // --- MAIN COMPONENT ---
@@ -97,6 +96,7 @@ export default function PlanningScene() {
   const [journeyReply, setJourneyReply] = useState("I'm ready when you are!");
   const [currentAdventureId, setCurrentAdventureId] = useState<string | null>(null);
   const [earnedCompletion, setEarnedCompletion] = useState<AdventureCompletion | null>(null);
+  const [pendingGrowth, setPendingGrowth] = useState<PlanningGrowth | null>(null);
 
   // Focus Mode State
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
@@ -146,9 +146,10 @@ export default function PlanningScene() {
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inputValue.trim()) return;
+    if (!inputValue.trim() || isTyping || appState !== 'chatting') return;
 
     const userText = inputValue.trim();
+    const conversationHistory = buildPlanningHistory(messages, userText);
     setMessages(prev => [...prev, { id: Date.now().toString(), sender: 'user', text: userText }]);
     setInputValue('');
     setIsTyping(true);
@@ -161,7 +162,7 @@ export default function PlanningScene() {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ message: userText }),
+        body: JSON.stringify({ messages: conversationHistory }),
       });
 
       if (!response.ok) {
@@ -170,48 +171,47 @@ export default function PlanningScene() {
 
       const data = (await response.json()) as ChatApiResponse;
       setIsTyping(false);
+      setMessages(prev => [...prev, { id: `${Date.now()}-sprout`, sender: 'sprout', text: data.reply }]);
+
+      if (!data.finished) {
+        setTasks([]);
+        setPendingGrowth(null);
+        setSproutEmotion('waiting');
+        setAppState('chatting');
+        return;
+      }
+
       setSproutEmotion('happy');
       setCurrentAdventureId(`adventure-${Date.now()}`);
       setEarnedCompletion(null);
+      setPendingGrowth(data.growth);
 
-      const categories: TaskCategory[] = ['Morning', 'Afternoon', 'Evening'];
+      const categories: TaskCategory[] = ['Morning', 'Morning', 'Afternoon', 'Afternoon', 'Evening'];
       const newTasks: Task[] = data.tasks.map((task, index) => ({
         id: `t${index + 1}`,
         title: task.title,
         category: categories[index] ?? 'Evening',
-        difficulty: index === 0 ? 'medium' : 'easy',
+        difficulty: index === 0 ? 'easy' : 'medium',
         estimatedTime: `${task.estimatedMinutes}m`,
         status: 'idle',
       }));
 
-      setMessages(prev => [...prev, { id: `${Date.now()}-sprout`, sender: 'sprout', text: data.reply }]);
       setJourneyReply(data.reply);
       setTasks(newTasks);
       setAppState('journey');
-
       setTimeout(() => setSproutEmotion('waiting'), 3000);
     } catch {
-      const data = buildFallbackPlan(userText);
       setIsTyping(false);
-      setSproutEmotion('happy');
-      setCurrentAdventureId(`adventure-${Date.now()}`);
-      setEarnedCompletion(null);
-
-      const categories: TaskCategory[] = ['Morning', 'Afternoon', 'Evening'];
-      const newTasks: Task[] = data.tasks.map((task, index) => ({
-        id: `t${index + 1}`,
-        title: task.title,
-        category: categories[index] ?? 'Evening',
-        difficulty: index === 0 ? 'medium' : 'easy',
-        estimatedTime: `${task.estimatedMinutes}m`,
-        status: 'idle',
-      }));
-
-      setMessages(prev => [...prev, { id: `${Date.now()}-sprout`, sender: 'sprout', text: data.reply }]);
-      setJourneyReply(data.reply);
-      setTasks(newTasks);
-      setAppState('journey');
-      setTimeout(() => setSproutEmotion('waiting'), 3000);
+      setSproutEmotion('waiting');
+      setAppState('chatting');
+      setMessages(prev => [
+        ...prev,
+        {
+          id: `${Date.now()}-sprout-error`,
+          sender: 'sprout',
+          text: "Something got tangled while I was thinking. Let's try that step again.",
+        },
+      ]);
     }
   };
 
@@ -247,6 +247,7 @@ export default function PlanningScene() {
         adventureTitle: "Today's Adventure",
         completedTaskTitles: updatedTasks.map((task) => task.title),
         aiReply: journeyReply,
+        growth: pendingGrowth,
       });
 
       completeAdventure(completion);
@@ -452,7 +453,7 @@ export default function PlanningScene() {
           {renderSprout()}
 
           {/* STATE: CHATTING */}
-          {appState === 'chatting' && (
+          {(appState === 'chatting' || appState === 'planning') && (
             <div className="flex-1 overflow-y-auto px-4 sm:px-8 mt-4 scroll-smooth max-w-2xl mx-auto w-full">
               <div className="space-y-6 flex flex-col">
                 {messages.map((msg) => (

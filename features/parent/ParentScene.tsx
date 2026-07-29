@@ -13,8 +13,8 @@ export default function ParentScene() {
   const milestoneCount = state.milestones.length;
 
   const weeklyStory = latestMilestone
-    ? `This week, Emma showed growing ${traitLabels[latestMilestone.growthTrait].toLowerCase()} while moving through her responsibilities. She completed an adventure, recognized the growth it required, and shared the ${latestMilestone.careGift} she earned with Sprout. These moments suggest she is beginning to approach challenges with more confidence and care.`
-    : 'When Emma completes an adventure and shares a care gift with Sprout, this space will turn that moment into a useful growth story.';
+    ? `This week, the child showed growing ${traitLabels[latestMilestone.growthTrait].toLowerCase()} while moving through their responsibilities. They completed an adventure, recognized the growth it required, and shared the ${latestMilestone.careGift} they earned with Sprout. These moments suggest they are beginning to approach challenges with more confidence and care.`
+    : 'When the child completes an adventure and shares a care gift with Sprout, this space will turn that moment into a useful growth story.';
 
   return (
     <>
@@ -133,7 +133,7 @@ export default function ParentScene() {
                 <div className="bg-white/80 backdrop-blur-xl rounded-[2rem] p-6 shadow-[0_10px_30px_-15px_rgba(140,179,105,0.15)] border border-white hover:-translate-y-1 transition-transform duration-300 col-span-1 sm:col-span-2">
                   <h4 className="font-bold text-lg mb-4">How to Support This Growth</h4>
                   <p className="text-sm font-medium text-[#3D5A2B]/70 leading-relaxed">
-                    Celebrate the effort Emma used to begin and stay with the moment, not only the finished result. A simple reflection like, “I noticed you kept going,” can help reinforce the growth she practiced.
+                    Celebrate the effort the child used to begin and stay with the moment, not only the finished result. A simple reflection like, “I noticed you kept going,” can help reinforce the growth they practiced.
                   </p>
                 </div>
               </div>

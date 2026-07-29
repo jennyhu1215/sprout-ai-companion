@@ -9,6 +9,22 @@ export type GrowthTrait =
   | 'emotional-awareness'
   | 'planning';
 
+export type PlanningStage =
+  | 'welcome'
+  | 'discover-goal'
+  | 'clarify'
+  | 'shape-plan'
+  | 'plan-ready';
+
+export type PlanningGrowth = {
+  trait: GrowthTrait;
+  careGift: CareGiftId;
+  childReflection: string;
+  journalTitle: string;
+  journalStory: string;
+  parentInsight: string;
+};
+
 export type CareCompletion = {
   giftId: CareGiftId;
   giftLabel: string;

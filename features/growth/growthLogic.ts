@@ -1,4 +1,4 @@
-import type { AdventureCompletion, CareGiftId, GrowthMilestone, GrowthTrait } from './types';
+import type { AdventureCompletion, CareGiftId, GrowthMilestone, GrowthTrait, PlanningGrowth } from './types';
 
 export const emptyGiftInventory: Record<CareGiftId, number> = {
   sunshine: 0,
@@ -90,20 +90,20 @@ export function milestoneTitleForTrait(trait: GrowthTrait): string {
 export function parentInsightForTrait(trait: GrowthTrait): string {
   switch (trait) {
     case 'kindness':
-      return 'Emma practiced empathy in a way that also supported her own self-care.';
+      return 'The child practiced empathy in a way that also supported their own self-care.';
     case 'self-care':
-      return 'Emma is beginning to notice what helps her feel steady and supported.';
+      return 'The child is beginning to notice what helps them feel steady and supported.';
     case 'courage':
-      return 'Emma approached something difficult instead of avoiding it, which is a meaningful confidence signal.';
+      return 'The child approached something difficult instead of avoiding it, which is a meaningful confidence signal.';
     case 'emotional-awareness':
-      return 'Emma showed growing awareness of her internal experience, an important foundation for self-regulation.';
+      return 'The child showed growing awareness of their internal experience, an important foundation for self-regulation.';
     case 'independence':
-      return 'Emma took a step toward handling responsibilities with less support.';
+      return 'The child took a step toward handling responsibilities with less support.';
     case 'planning':
-      return 'Emma practiced breaking a busy day into manageable steps, a key executive-function skill.';
+      return 'The child practiced breaking a busy day into manageable steps, a key executive-function skill.';
     case 'persistence':
     default:
-      return 'Emma stayed with a task long enough to experience progress, which builds confidence over time.';
+      return 'The child stayed with a task long enough to experience progress, which builds confidence over time.';
   }
 }
 
@@ -112,6 +112,7 @@ type BuildAdventureCompletionInput = {
   adventureTitle: string;
   completedTaskTitles: string[];
   aiReply?: string;
+  growth?: PlanningGrowth | null;
   completedAt?: string;
 };
 
@@ -120,11 +121,13 @@ export function buildAdventureCompletion({
   adventureTitle,
   completedTaskTitles,
   aiReply,
+  growth,
   completedAt = new Date().toISOString(),
 }: BuildAdventureCompletionInput): AdventureCompletion {
-  const primaryGrowthTrait = inferGrowthTrait(completedTaskTitles, aiReply);
-  const earnedCareGift = giftForTrait(primaryGrowthTrait);
-  const childReflection = reflectionForTrait(primaryGrowthTrait);
+  const fallbackTrait = inferGrowthTrait(completedTaskTitles, aiReply);
+  const primaryGrowthTrait = growth?.trait ?? fallbackTrait;
+  const earnedCareGift = growth?.careGift ?? giftForTrait(primaryGrowthTrait);
+  const childReflection = growth?.childReflection.trim() || reflectionForTrait(primaryGrowthTrait);
   const giftLabel = careGiftLabels[earnedCareGift];
 
   return {
@@ -135,9 +138,9 @@ export function buildAdventureCompletion({
     primaryGrowthTrait,
     earnedCareGift,
     childReflection,
-    journalMilestoneTitle: milestoneTitleForTrait(primaryGrowthTrait),
-    journalMilestoneStory: `Today, Emma completed ${adventureTitle.toLowerCase()} and brought ${giftLabel} back to Sprout. ${childReflection}`,
-    parentInsight: parentInsightForTrait(primaryGrowthTrait),
+    journalMilestoneTitle: growth?.journalTitle.trim() || milestoneTitleForTrait(primaryGrowthTrait),
+    journalMilestoneStory: growth?.journalStory.trim() || `Today, the child completed ${adventureTitle.toLowerCase()} and brought ${giftLabel} back to Sprout. ${childReflection}`,
+    parentInsight: growth?.parentInsight.trim() || parentInsightForTrait(primaryGrowthTrait),
     giftShared: false,
   };
 }
@@ -147,7 +150,7 @@ export function buildMilestoneFromAdventure(adventure: AdventureCompletion, refl
     id: `milestone-${adventure.id}-${adventure.earnedCareGift}`,
     createdAt: new Date().toISOString(),
     title: adventure.journalMilestoneTitle,
-    story: `${adventure.journalMilestoneStory} When she shared ${careGiftLabels[adventure.earnedCareGift]} with Sprout, the moment became something they grew through together.`,
+    story: `${adventure.journalMilestoneStory} When the child shared ${careGiftLabels[adventure.earnedCareGift]} with Sprout, the moment became something they grew through together.`,
     growthTrait: adventure.primaryGrowthTrait,
     careGift: adventure.earnedCareGift,
     parentInsight: `${adventure.parentInsight} ${reflection}`,

@@ -370,7 +370,7 @@ export default function JournalScene() {
                 <div className="flex flex-col text-center sm:text-left gap-2">
                   <span className="text-[#8A9A80] text-[10px] tracking-widest uppercase font-light">Sprout&apos;s Reflection</span>
                   <p className="font-story text-[#2A3B22] text-sm sm:text-base font-normal">
-                    This moment helped Sprout grow because it came from something Emma practiced in herself.
+                    This moment helped Sprout grow because it came from something the child practiced in themselves.
                   </p>
                   <p className="font-story text-[#2A3B22] text-sm sm:text-base font-normal">
                     {selectedMilestone.parentInsight}
