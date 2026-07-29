@@ -31,6 +31,7 @@ interface CurrentPlanContext {
   rewardAwarded: boolean;
   adventureCompleted: boolean;
   tasks: CurrentPlanTask[];
+  coveredCommitments: string[];
   growth: PlanningGrowth | null;
 }
 
@@ -39,6 +40,7 @@ interface SproutChatResponse {
   stage: PlanningStage;
   planAction: PlanningPlanAction;
   tasks: SproutChatTask[];
+  coveredCommitments: string[];
   growth: PlanningGrowth | null;
 }
 
@@ -60,7 +62,7 @@ const careGifts: CareGiftId[] = ["sunshine", "kindness", "courage"];
 const responseSchema = {
   type: "object",
   additionalProperties: false,
-  required: ["reply", "stage", "planAction", "tasks", "growth"],
+  required: ["reply", "stage", "planAction", "tasks", "coveredCommitments", "growth"],
   properties: {
     reply: {
       type: "string",
@@ -94,6 +96,14 @@ const responseSchema = {
             maximum: 90,
           },
         },
+      },
+    },
+    coveredCommitments: {
+      type: "array",
+      description: "Empty for planAction none. For create or revise, list each still-relevant child commitment represented in the returned plan.",
+      maxItems: 8,
+      items: {
+        type: "string",
       },
     },
     growth: {
@@ -184,6 +194,60 @@ function sanitizeMessages(value: unknown): SproutChatMessage[] {
   return messages.slice(-12);
 }
 
+function normalizeText(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function removePlanningPreamble(value: string): string {
+  return value
+    .replace(/\b(i have to|i have|i need to|i need|i gotta|i got to|i must|today i have|today i need to|today)\b/gi, " ")
+    .replace(/\b(homework and|tasks are|things are|stuff is)\b/gi, " ")
+    .trim();
+}
+
+function extractCommitmentsFromText(value: string): string[] {
+  const cleaned = removePlanningPreamble(value.replace(/[.!?]/g, " "));
+  const parts = cleaned
+    .split(/,|;|\band\b|\bthen\b/gi)
+    .map((part) => part.trim())
+    .filter((part) => part.length >= 3 && part.length <= 80)
+    .filter((part) => !/\b(tired|hard|hardest|difficult|confusing|overwhelmed|don't want|do not want|feel|feels)\b/i.test(part));
+
+  return Array.from(new Set(parts)).slice(0, 8);
+}
+
+function commitmentAppearsInText(commitment: string, text: string) {
+  const normalizedCommitment = normalizeText(commitment);
+  const normalizedText = normalizeText(text);
+  if (!normalizedCommitment || !normalizedText) return false;
+
+  return normalizedCommitment
+    .split(" ")
+    .filter((word) => word.length > 2)
+    .some((word) => normalizedText.includes(word));
+}
+
+function commitmentWasExplicitlyRemoved(commitment: string, latestUserMessage: string) {
+  return (
+    commitmentAppearsInText(commitment, latestUserMessage) &&
+    /\b(already did|already done|done at|not needed|not need|don't need|do not need|isn't due|is not due|not due|remove|skip|move|tomorrow|another day|can wait)\b/i.test(latestUserMessage)
+  );
+}
+
+function inferStatedCommitments(messages: SproutChatMessage[], currentPlan: CurrentPlanContext | null): string[] {
+  const latestUserMessage = [...messages].reverse().find((message) => message.role === "user")?.content ?? "";
+
+  if (currentPlan?.coveredCommitments.length) {
+    return currentPlan.coveredCommitments.filter((commitment) => !commitmentWasExplicitlyRemoved(commitment, latestUserMessage));
+  }
+
+  const userMessages = messages.filter((message) => message.role === "user");
+  const commitmentMessage = userMessages.find((message) => /,|;|\band\b/i.test(message.content));
+  if (!commitmentMessage) return [];
+
+  return extractCommitmentsFromText(commitmentMessage.content);
+}
+
 function sanitizeRequestBody(body: unknown): SproutChatMessage[] {
   if (!isRecord(body)) return [];
 
@@ -234,6 +298,13 @@ function sanitizeCurrentPlan(value: unknown): CurrentPlanContext | null {
     rewardAwarded: value.rewardAwarded,
     adventureCompleted: value.adventureCompleted,
     tasks,
+    coveredCommitments: Array.isArray(value.coveredCommitments)
+      ? value.coveredCommitments
+          .filter((item): item is string => typeof item === "string")
+          .map((item) => item.trim().slice(0, 80))
+          .filter(Boolean)
+          .slice(0, 8)
+      : [],
     growth: value.growth === null ? null : isPlanningGrowth(value.growth) ? value.growth : null,
   };
 }
@@ -272,6 +343,13 @@ function isSproutChatResponse(value: unknown): value is SproutChatResponse {
 
   const tasks = Array.isArray(value.tasks) ? value.tasks : null;
   if (!tasks || !tasks.every(isSproutChatTask)) return false;
+  const coveredCommitments = Array.isArray(value.coveredCommitments) ? value.coveredCommitments : null;
+  if (
+    !coveredCommitments ||
+    !coveredCommitments.every((item) => typeof item === "string" && item.trim().length > 0)
+  ) {
+    return false;
+  }
 
   if (
     typeof value.reply !== "string" ||
@@ -285,19 +363,36 @@ function isSproutChatResponse(value: unknown): value is SproutChatResponse {
   const questionCount = value.reply.split("?").length - 1;
 
   if (value.planAction === "none") {
-    return questionCount <= 1 && tasks.length === 0 && value.growth === null;
+    return questionCount <= 1 && tasks.length === 0 && coveredCommitments.length === 0 && value.growth === null;
   }
 
   if (value.planAction === "create") {
-    return value.stage === "plan-active" && tasks.length >= 2 && tasks.length <= 5 && isPlanningGrowth(value.growth);
+    return (
+      value.stage === "plan-active" &&
+      tasks.length >= 2 &&
+      tasks.length <= 5 &&
+      coveredCommitments.length > 0 &&
+      isPlanningGrowth(value.growth)
+    );
   }
 
   return (
     (value.stage === "revising" || value.stage === "plan-active") &&
     tasks.length >= 2 &&
     tasks.length <= 5 &&
+    coveredCommitments.length > 0 &&
     (value.growth === null || isPlanningGrowth(value.growth))
   );
+}
+
+function hasReasonableCoverage(response: SproutChatResponse, expectedCommitments: string[]) {
+  if (response.planAction === "none" || expectedCommitments.length < 2) return true;
+
+  const normalizedCovered = response.coveredCommitments.map(normalizeText).filter(Boolean);
+  const hasEnoughCoverage = normalizedCovered.length >= expectedCommitments.length;
+  const hasEnoughTasksForThreeCommitments = expectedCommitments.length < 3 || response.tasks.length >= 3;
+
+  return hasEnoughCoverage && hasEnoughTasksForThreeCommitments;
 }
 
 export const runtime = "nodejs";
@@ -312,6 +407,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   const messages = sanitizeRequestBody(body);
   const currentPlan = isRecord(body) ? sanitizeCurrentPlan(body.currentPlan) : null;
+  const expectedCommitments = inferStatedCommitments(messages, currentPlan);
 
   if (messages.length === 0 || messages[messages.length - 1].role !== "user") {
     return Response.json({ error: "A user planning message is required." }, { status: 400 });
@@ -327,7 +423,15 @@ export async function POST(request: Request) {
           ? [
               {
                 role: "developer" as const,
-                content: `Current local daily adventure context: ${JSON.stringify(currentPlan)}. Preserve completed task status and never award rewards.`,
+                content: `Current local daily adventure context: ${JSON.stringify(currentPlan)}. Preserve completed task status, preserve unrelated commitments, and never award rewards.`,
+              },
+            ]
+          : []),
+        ...(expectedCommitments.length > 0
+          ? [
+              {
+                role: "developer" as const,
+                content: `Still-relevant full-day commitments inferred from the child: ${JSON.stringify(expectedCommitments)}. The focus task may get extra support, but it does not replace the other commitments. For create or revise, coveredCommitments must include these unless the child explicitly removed or deferred one.`,
               },
             ]
           : []),
@@ -356,6 +460,10 @@ export async function POST(request: Request) {
 
     if (!isSproutChatResponse(parsed)) {
       return Response.json({ error: "Invalid AI response." }, { status: 502 });
+    }
+
+    if (!hasReasonableCoverage(parsed, expectedCommitments)) {
+      return Response.json({ error: "AI response did not preserve the child's stated commitments." }, { status: 502 });
     }
 
     if (

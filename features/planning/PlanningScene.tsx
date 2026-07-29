@@ -44,6 +44,7 @@ interface ChatApiResponse {
     title: string;
     estimatedMinutes: number;
   }[];
+  coveredCommitments: string[];
   growth: PlanningGrowth | null;
 }
 
@@ -180,6 +181,7 @@ export default function PlanningScene() {
   const [currentAdventureId, setCurrentAdventureId] = useState<string | null>(null);
   const [earnedCompletion, setEarnedCompletion] = useState<AdventureCompletion | null>(null);
   const [pendingGrowth, setPendingGrowth] = useState<PlanningGrowth | null>(null);
+  const [coveredCommitments, setCoveredCommitments] = useState<string[]>([]);
   const [dailyStatus, setDailyStatus] = useState<DailyAdventureStatus>('coaching');
   const [createdAt, setCreatedAt] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
@@ -208,6 +210,7 @@ export default function PlanningScene() {
       setHasDailySession(true);
       setMessages(savedSession.messages.length > 0 ? savedSession.messages : defaultMessages);
       setTasks(savedSession.tasks);
+      setCoveredCommitments(savedSession.coveredCommitments);
       setCurrentAdventureId(savedSession.adventureId);
       setPendingGrowth(savedSession.growth);
       setDailyStatus(savedSession.status);
@@ -247,6 +250,7 @@ export default function PlanningScene() {
       messages,
       planTitle: "Today's Adventure",
       tasks,
+      coveredCommitments,
       growth: pendingGrowth,
       status: dailyStatus,
       createdAt,
@@ -259,6 +263,7 @@ export default function PlanningScene() {
     adventureCompleted,
     createdAt,
     currentAdventureId,
+    coveredCommitments,
     dailyStatus,
     dateKey,
     hasDailySession,
@@ -323,6 +328,7 @@ export default function PlanningScene() {
         estimatedMinutes: task.estimatedMinutes,
         status: task.status,
       })),
+      coveredCommitments,
       growth: pendingGrowth,
     };
   };
@@ -386,6 +392,7 @@ export default function PlanningScene() {
       setSproutEmotion('happy');
       setCurrentAdventureId(adventureId);
       setEarnedCompletion(null);
+      setCoveredCommitments(data.coveredCommitments);
       setPendingGrowth(data.growth ?? pendingGrowth);
       setJourneyReply(data.reply);
       setTasks(nextTasks);

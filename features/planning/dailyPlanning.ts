@@ -27,6 +27,7 @@ export type DailyPlanningSession = {
   messages: PlanningSessionMessage[];
   planTitle: string;
   tasks: PlanningSessionTask[];
+  coveredCommitments: string[];
   growth: PlanningGrowth | null;
   status: DailyAdventureStatus;
   createdAt: string;
@@ -101,6 +102,16 @@ function parseTask(value: unknown): PlanningSessionTask | null {
   };
 }
 
+function parseCommitments(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+
+  return value
+    .filter((item): item is string => typeof item === 'string')
+    .map((item) => item.trim().slice(0, 80))
+    .filter(Boolean)
+    .slice(0, 8);
+}
+
 function parseSession(value: unknown): DailyPlanningSession | null {
   if (!isRecord(value)) return null;
   if (
@@ -130,6 +141,7 @@ function parseSession(value: unknown): DailyPlanningSession | null {
     messages: messages.slice(-MAX_SAVED_MESSAGES),
     planTitle: value.planTitle,
     tasks,
+    coveredCommitments: parseCommitments(value.coveredCommitments),
     growth: value.growth === null ? null : isPlanningGrowth(value.growth) ? value.growth : null,
     status: value.status as DailyAdventureStatus,
     createdAt: value.createdAt,
@@ -174,6 +186,7 @@ export function saveDailyPlanningSession(session: DailyPlanningSession) {
   const nextSession: DailyPlanningSession = {
     ...session,
     messages: session.messages.slice(-MAX_SAVED_MESSAGES),
+    coveredCommitments: session.coveredCommitments.slice(0, 8),
   };
   const sessions = [
     nextSession,
