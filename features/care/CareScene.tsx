@@ -1,33 +1,171 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
+import type { CareCompletion, CareGiftId } from '@/features/growth/types';
 
-type CareNeed = 'water' | 'food' | 'clothes' | null;
-type SproutEmotion = 'idle' | 'happy' | 'excited' | 'needs-help';
+export type { CareCompletion, CareGiftId } from '@/features/growth/types';
 
-export default function CareScene() {
+type CareSceneProps = {
+  availableGifts?: Partial<Record<CareGiftId, number>>;
+  growthReflection?: string;
+  onGiftShared?: (completion: CareCompletion) => void;
+};
+
+type SproutEmotion = 'idle' | 'curious' | 'excited' | 'grateful';
+
+type CareGift = {
+  id: CareGiftId;
+  emoji: string;
+  label: string;
+  actionLabel: string;
+  trait: string;
+  selectionDialogue: string;
+  reflection: string;
+  positionClass: string;
+  animationClass: string;
+  animationDelay: string;
+  hoverTransform: string;
+};
+
+type AmbientParticle = {
+  id: number;
+  x: number;
+  y: number;
+  size: number;
+  duration: number;
+  delay: number;
+};
+
+type CelebrationParticle = {
+  id: number;
+  icon: string;
+  x: number;
+  y: number;
+  duration: number;
+  delay: number;
+};
+
+const availableGiftsDefault: Record<CareGiftId, number> = {
+  sunshine: 1,
+  kindness: 1,
+  courage: 1,
+};
+
+const careGifts: CareGift[] = [
+  {
+    id: 'sunshine',
+    emoji: '☀️',
+    label: 'Sunshine',
+    actionLabel: 'Share Sunshine',
+    trait: 'persistence',
+    selectionDialogue: "You brought back a little sunshine from today's adventure. Would you like to share it with me?",
+    reflection: 'Thank you for sharing your sunshine. You kept going today, and that helped both of us grow.',
+    positionClass: 'top-[5%] left-[10%]',
+    animationClass: 'animate-float-medium',
+    animationDelay: '0s',
+    hoverTransform: 'scale(1.08) translateY(-4px)',
+  },
+  {
+    id: 'kindness',
+    emoji: '💚',
+    label: 'Kindness',
+    actionLabel: 'Give Kindness',
+    trait: 'self-care and empathy',
+    selectionDialogue: 'You made space for kindness today. Would you like to share some with me?',
+    reflection: 'Thank you. Caring for me is also practice for caring for yourself.',
+    positionClass: 'top-[5%] right-[10%]',
+    animationClass: 'animate-float-slow',
+    animationDelay: '1s',
+    hoverTransform: 'scale(1.08) translateY(-4px)',
+  },
+  {
+    id: 'courage',
+    emoji: '✨',
+    label: 'Courage',
+    actionLabel: 'Share Courage',
+    trait: 'bravery',
+    selectionDialogue: "You found courage in today's adventure. Would you like to share it with me?",
+    reflection: 'I felt that courage. You did something difficult today, and we grew together.',
+    positionClass: 'bottom-0 left-1/2 -translate-x-1/2',
+    animationClass: 'animate-float-medium',
+    animationDelay: '0.5s',
+    hoverTransform: 'translateX(-50%) scale(1.08) translateY(-4px)',
+  },
+];
+
+const ambientParticles: AmbientParticle[] = [
+  { id: 1, x: 8, y: 22, size: 3, duration: 19, delay: 0.2 },
+  { id: 2, x: 17, y: 68, size: 5, duration: 23, delay: 1.4 },
+  { id: 3, x: 31, y: 14, size: 2, duration: 17, delay: 3.1 },
+  { id: 4, x: 42, y: 76, size: 4, duration: 21, delay: 2.3 },
+  { id: 5, x: 56, y: 20, size: 3, duration: 24, delay: 0.8 },
+  { id: 6, x: 64, y: 62, size: 5, duration: 18, delay: 4.2 },
+  { id: 7, x: 73, y: 36, size: 2, duration: 20, delay: 1.1 },
+  { id: 8, x: 82, y: 80, size: 4, duration: 25, delay: 3.8 },
+  { id: 9, x: 91, y: 18, size: 3, duration: 22, delay: 2.7 },
+  { id: 10, x: 24, y: 47, size: 4, duration: 16, delay: 0.5 },
+  { id: 11, x: 49, y: 90, size: 2, duration: 19, delay: 4.7 },
+  { id: 12, x: 88, y: 52, size: 5, duration: 23, delay: 1.9 },
+];
+
+const initialMessage = 'You brought something back from today\'s adventure. Choose a gift to share with Sprout.';
+const calmMessage = 'Small moments of growth can help both of you bloom.';
+const celebrationIcons = ['💚', '✨', '🌸', '☀️'];
+
+function buildInitialInventory(availableGifts?: Partial<Record<CareGiftId, number>>): Record<CareGiftId, number> {
+  return careGifts.reduce<Record<CareGiftId, number>>(
+    (inventory, gift) => ({
+      ...inventory,
+      [gift.id]: Math.max(0, availableGifts?.[gift.id] ?? availableGiftsDefault[gift.id]),
+    }),
+    { ...availableGiftsDefault }
+  );
+}
+
+function buildCelebrationParticles(): CelebrationParticle[] {
+  return Array.from({ length: 6 }).map((_, index) => ({
+    id: index,
+    icon: celebrationIcons[index % celebrationIcons.length],
+    x: (index - 2.5) * 28,
+    y: index % 2 === 0 ? -55 : -25,
+    duration: 2.1 + index * 0.12,
+    delay: index * 0.05,
+  }));
+}
+
+export default function CareScene({
+  availableGifts,
+  growthReflection,
+  onGiftShared,
+}: CareSceneProps = {}) {
   const router = useRouter();
 
-  const [activeNeed, setActiveNeed] = useState<CareNeed>(null);
+  const [selectedGiftId, setSelectedGiftId] = useState<CareGiftId | null>(null);
+  const [sharedGiftId, setSharedGiftId] = useState<CareGiftId | null>(null);
+  const [localInventory, setLocalInventory] = useState<Record<CareGiftId, number>>(() => buildInitialInventory(availableGifts));
   const [emotion, setEmotion] = useState<SproutEmotion>('idle');
   const [speech, setSpeech] = useState<{ text: string; visible: boolean }>({ text: '', visible: false });
   const [isLeaving, setIsLeaving] = useState(false);
   const [showHearts, setShowHearts] = useState(false);
+  const [celebrationParticles, setCelebrationParticles] = useState<CelebrationParticle[]>([]);
 
-  // Floating ambient particles
-  const [particles, setParticles] = useState<{ id: number; x: number; y: number; duration: number; delay: number }[]>([]);
+  const selectedGift = useMemo(
+    () => careGifts.find((gift) => gift.id === selectedGiftId) ?? null,
+    [selectedGiftId]
+  );
+  const inventory = useMemo(
+    () => availableGifts ? buildInitialInventory(availableGifts) : localInventory,
+    [availableGifts, localInventory]
+  );
 
   useEffect(() => {
-    const generated = Array.from({ length: 12 }).map((_, i) => ({
-      id: i,
-      x: Math.random() * 100,
-      y: Math.random() * 100,
-      duration: Math.random() * 10 + 15,
-      delay: Math.random() * 5,
-    }));
-    setParticles(generated);
+    const timer = setTimeout(() => {
+      setSpeech({ text: initialMessage, visible: true });
+    }, 700);
+
+    return () => clearTimeout(timer);
   }, []);
 
   const handleBack = () => {
@@ -39,41 +177,46 @@ export default function CareScene() {
     setSpeech({ text, visible: true });
   };
 
-  const handleNeedClick = (need: CareNeed) => {
-    if (activeNeed === need) return;
-    setActiveNeed(need);
-    setEmotion('needs-help');
+  const handleGiftSelect = (gift: CareGift) => {
+    if (inventory[gift.id] <= 0) return;
 
-    if (need === 'water') {
-      triggerDialogue("I'm feeling a little thirsty. Could you help me?");
-    } else if (need === 'food') {
-      triggerDialogue("I'm getting hungry. What should we eat today?");
-    } else if (need === 'clothes') {
-      triggerDialogue("It's a little chilly. Can you help me pick something comfortable?");
-    }
+    setSelectedGiftId(gift.id);
+    setEmotion('curious');
+    setShowHearts(false);
+    triggerDialogue(gift.selectionDialogue);
   };
 
-  const completeCareAction = (actionText: string) => {
-    // Hide choices, show happy reaction
-    setActiveNeed(null);
+  const handleShareGift = () => {
+    if (!selectedGift || inventory[selectedGift.id] <= 0) return;
+
+    const reflection = growthReflection
+      ? `${selectedGift.reflection} ${growthReflection}`
+      : selectedGift.reflection;
+
+    if (!availableGifts) {
+      setLocalInventory((current) => ({
+        ...current,
+        [selectedGift.id]: Math.max(0, current[selectedGift.id] - 1),
+      }));
+    }
+    setSharedGiftId(selectedGift.id);
+    setSelectedGiftId(null);
     setEmotion('excited');
     setShowHearts(true);
+    setCelebrationParticles(buildCelebrationParticles());
+    triggerDialogue(reflection);
+    onGiftShared?.({
+      giftId: selectedGift.id,
+      giftLabel: selectedGift.label,
+      trait: selectedGift.trait,
+      reflection,
+    });
 
-    // Sprout's grateful response
-    const responses = [
-      "Thank you! That feels much better.",
-      "You're the best friend!",
-      "I feel so taken care of.",
-      "Yum! That was perfect."
-    ];
-    triggerDialogue(responses[Math.floor(Math.random() * responses.length)]);
-
-    // Reset after celebration
     setTimeout(() => {
       setShowHearts(false);
-      setEmotion('idle');
-      setSpeech({ text: '', visible: false });
-    }, 4000);
+      setEmotion('grateful');
+      triggerDialogue(reflection);
+    }, 6000);
   };
 
   return (
@@ -104,7 +247,7 @@ export default function CareScene() {
             30% { transform: translateY(-25px) scale(1.05) rotate(3deg); }
             70% { transform: translateY(-5px) scale(0.98) rotate(-2deg); }
           }
-          @keyframes sprout-needs-help {
+          @keyframes sprout-curious {
             0%, 100% { transform: translateY(0) rotate(0deg); }
             50% { transform: translateY(2px) rotate(2deg); }
           }
@@ -131,8 +274,9 @@ export default function CareScene() {
           .animate-exit { animation: story-exit 1.2s cubic-bezier(0.4, 0, 0.2, 1) forwards; }
 
           .sprout-idle { animation: float-slow 5s ease-in-out infinite; }
+          .sprout-curious { animation: sprout-curious 3s ease-in-out infinite; filter: brightness(0.98); }
           .sprout-excited { animation: sprout-happy 1s cubic-bezier(0.25, 1, 0.5, 1) infinite; }
-          .sprout-needs-help { animation: sprout-needs-help 3s ease-in-out infinite; filter: brightness(0.95); }
+          .sprout-grateful { animation: gentle-breathe 8s ease-in-out infinite; }
 
           .font-story { font-family: ui-serif, Georgia, Cambria, "Times New Roman", Times, serif; }
 
@@ -143,7 +287,7 @@ export default function CareScene() {
           }
           .care-bubble:hover {
             box-shadow: 0 15px 35px -5px rgba(140, 179, 105, 0.3);
-            transform: scale(1.08) translateY(-4px);
+            transform: var(--care-hover-transform);
           }
         `,
         }}
@@ -160,17 +304,17 @@ export default function CareScene() {
         </div>
 
         {/* Floating Light Dust */}
-        {particles.map((p) => (
+        {ambientParticles.map((particle) => (
           <div
-            key={p.id}
+            key={particle.id}
             className="fixed rounded-full bg-[#D4C391]/30 pointer-events-none z-0 animate-drift"
             style={{
-              width: `${Math.random() * 4 + 2}px`,
-              height: `${Math.random() * 4 + 2}px`,
-              left: `${p.x}%`,
-              top: `${p.y}%`,
-              animationDuration: `${p.duration}s`,
-              animationDelay: `${p.delay}s`,
+              width: `${particle.size}px`,
+              height: `${particle.size}px`,
+              left: `${particle.x}%`,
+              top: `${particle.y}%`,
+              animationDuration: `${particle.duration}s`,
+              animationDelay: `${particle.delay}s`,
             }}
           />
         ))}
@@ -178,18 +322,18 @@ export default function CareScene() {
         {/* Ethereal Floating Hearts (Active during celebration) */}
         {showHearts && (
           <div className="absolute inset-0 pointer-events-none z-40 flex items-center justify-center">
-            {[...Array(6)].map((_, i) => (
+            {celebrationParticles.map((particle) => (
               <div
-                key={i}
+                key={particle.id}
                 className="absolute text-3xl sm:text-4xl drop-shadow-md"
                 style={{
-                  left: `calc(50% + ${(Math.random() - 0.5) * 150}px)`,
-                  top: `calc(50% + ${(Math.random() - 0.5) * 50 - 50}px)`,
-                  animation: `heart-float ${2 + Math.random()}s ease-out forwards`,
-                  animationDelay: `${Math.random() * 0.3}s`
+                  left: `calc(50% + ${particle.x}px)`,
+                  top: `calc(50% + ${particle.y}px)`,
+                  animation: `heart-float ${particle.duration}s ease-out forwards`,
+                  animationDelay: `${particle.delay}s`,
                 }}
               >
-                {['💖', '✨', '💚', '🌸'][Math.floor(Math.random() * 4)]}
+                {particle.icon}
               </div>
             ))}
           </div>
@@ -199,6 +343,7 @@ export default function CareScene() {
         <button
           onClick={handleBack}
           className="absolute top-10 left-8 z-50 flex items-center gap-3 text-[#8A9A80] hover:text-[#2A3B22] transition-colors duration-500 focus:outline-none"
+          aria-label="Return home"
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
             <path d="M19 12H5M12 19l-7-7 7-7" />
@@ -208,50 +353,50 @@ export default function CareScene() {
 
         {/* Main Content Area */}
         <main className="flex-1 flex flex-col items-center justify-center relative z-20 w-full px-4">
+          <div className="text-center mb-8 animate-pop-in">
+            <p className="text-[#8A9A80] text-xs tracking-widest uppercase font-light mb-2">Today&apos;s Gifts</p>
+            <p className="font-story text-[#8A9A80] text-lg sm:text-xl font-light italic max-w-sm">
+              {calmMessage}
+            </p>
+          </div>
 
           {/* Sprout & Orbiting Care Options */}
           <div className="relative flex items-center justify-center w-[340px] h-[340px] sm:w-[400px] sm:h-[400px]">
+            {careGifts.map((gift) => {
+              const quantity = inventory[gift.id];
+              const isSelected = selectedGiftId === gift.id;
+              const isUnavailable = quantity <= 0;
+              const isQuiet = selectedGiftId !== null && !isSelected;
 
-            {/* Water */}
-            <button
-              onClick={() => handleNeedClick('water')}
-              className={`absolute care-bubble flex flex-col items-center justify-center w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-white/90 backdrop-blur-md border border-white focus:outline-none animate-float-medium z-30 transition-all duration-700
-                ${activeNeed === 'water' ? 'scale-110 ring-4 ring-[#8CB369]/30' : activeNeed ? 'opacity-30 scale-90' : 'opacity-100'}
-              `}
-              style={{ top: '5%', left: '10%', animationDelay: '0s' }}
-            >
-              <span className="text-3xl sm:text-4xl mb-1 drop-shadow-sm">💧</span>
-              <span className="text-[#2A3B22] text-[10px] sm:text-xs font-bold tracking-wide uppercase">Water</span>
-            </button>
-
-            {/* Food */}
-            <button
-              onClick={() => handleNeedClick('food')}
-              className={`absolute care-bubble flex flex-col items-center justify-center w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-white/90 backdrop-blur-md border border-white focus:outline-none animate-float-slow z-30 transition-all duration-700
-                ${activeNeed === 'food' ? 'scale-110 ring-4 ring-[#8CB369]/30' : activeNeed ? 'opacity-30 scale-90' : 'opacity-100'}
-              `}
-              style={{ top: '5%', right: '10%', animationDelay: '1s' }}
-            >
-              <span className="text-3xl sm:text-4xl mb-1 drop-shadow-sm">🍎</span>
-              <span className="text-[#2A3B22] text-[10px] sm:text-xs font-bold tracking-wide uppercase">Food</span>
-            </button>
-
-            {/* Clothes */}
-            <button
-              onClick={() => handleNeedClick('clothes')}
-              className={`absolute care-bubble flex flex-col items-center justify-center w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-white/90 backdrop-blur-md border border-white focus:outline-none animate-float-medium z-30 transition-all duration-700
-                ${activeNeed === 'clothes' ? 'scale-110 ring-4 ring-[#8CB369]/30' : activeNeed ? 'opacity-30 scale-90' : 'opacity-100'}
-              `}
-              style={{ bottom: '0%', left: '50%', transform: 'translateX(-50%)', animationDelay: '0.5s' }}
-            >
-              <span className="text-3xl sm:text-4xl mb-1 drop-shadow-sm">🧣</span>
-              <span className="text-[#2A3B22] text-[10px] sm:text-xs font-bold tracking-wide uppercase">Clothes</span>
-            </button>
+              return (
+                <button
+                  key={gift.id}
+                  onClick={() => handleGiftSelect(gift)}
+                  disabled={isUnavailable}
+                  aria-label={`${gift.actionLabel}, ${quantity > 0 ? `${quantity} available` : 'already shared'}`}
+                  className={`absolute care-bubble flex flex-col items-center justify-center w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-white/90 backdrop-blur-md border border-white focus:outline-none ${gift.animationClass} z-30 transition-all duration-700 ${gift.positionClass}
+                    ${isSelected ? 'scale-110 ring-4 ring-[#8CB369]/30' : isQuiet || isUnavailable ? 'opacity-40 scale-90' : 'opacity-100'}
+                  `}
+                  style={
+                    {
+                      animationDelay: gift.animationDelay,
+                      '--care-hover-transform': gift.hoverTransform,
+                    } as React.CSSProperties
+                  }
+                >
+                  <span className="text-3xl sm:text-4xl mb-1 drop-shadow-sm">{gift.emoji}</span>
+                  <span className="text-[#2A3B22] text-[10px] sm:text-xs font-bold tracking-wide uppercase">{gift.label}</span>
+                  <span className="text-[#8A9A80] text-[9px] sm:text-[10px] font-bold tracking-wide uppercase mt-0.5">
+                    {isUnavailable ? 'Shared' : `${quantity} available`}
+                  </span>
+                </button>
+              );
+            })}
 
             {/* Central Sprout */}
             <div className={`relative w-[220px] h-[220px] sm:w-[260px] sm:h-[260px] z-20 sprout-${emotion} transition-all duration-500`}>
-              {/* Soft glow behind Sprout when a need is active to draw focus */}
-              <div className={`absolute inset-0 bg-white/30 blur-2xl rounded-full transition-opacity duration-700 ${activeNeed ? 'opacity-100' : 'opacity-0'}`} />
+              {/* Soft glow behind Sprout when a gift is active to draw focus */}
+              <div className={`absolute inset-0 bg-white/30 blur-2xl rounded-full transition-opacity duration-700 ${selectedGiftId ? 'opacity-100' : 'opacity-0'}`} />
 
               <Image
                 src="/sprout1.png"
@@ -273,61 +418,27 @@ export default function CareScene() {
             )}
           </div>
 
-          {/* Action Area (Shows choices when a need is clicked) */}
+          {/* Action Area (Shows choice when a gift is selected) */}
           <div className="h-32 mt-12 w-full max-w-md flex items-center justify-center relative z-30">
-            {activeNeed === 'water' && (
+            {selectedGift ? (
               <div className="flex gap-4 animate-pop-in">
                 <button
-                  onClick={() => completeCareAction('water')}
+                  onClick={handleShareGift}
                   className="bg-white/90 backdrop-blur-xl px-8 py-4 rounded-full shadow-[0_10px_25px_-5px_rgba(140,179,105,0.2)] border border-white flex items-center gap-3 hover:scale-105 active:scale-95 transition-all text-[#2A3B22] font-bold text-lg"
+                  aria-label={selectedGift.actionLabel}
                 >
-                  <span className="text-2xl">💧</span> Give Water
+                  <span className="text-2xl">{selectedGift.emoji}</span> {selectedGift.actionLabel}
                 </button>
               </div>
-            )}
-
-            {activeNeed === 'food' && (
-              <div className="flex gap-4 animate-pop-in">
-                <button
-                  onClick={() => completeCareAction('apple')}
-                  className="bg-white/90 backdrop-blur-xl px-6 py-4 rounded-full shadow-[0_10px_25px_-5px_rgba(140,179,105,0.2)] border border-white flex items-center gap-2 hover:scale-105 active:scale-95 transition-all text-[#2A3B22] font-bold"
-                >
-                  <span className="text-2xl">🍎</span> Crisp Apple
-                </button>
-                <button
-                  onClick={() => completeCareAction('berries')}
-                  className="bg-white/90 backdrop-blur-xl px-6 py-4 rounded-full shadow-[0_10px_25px_-5px_rgba(140,179,105,0.2)] border border-white flex items-center gap-2 hover:scale-105 active:scale-95 transition-all text-[#2A3B22] font-bold"
-                >
-                  <span className="text-2xl">🫐</span> Sweet Berries
-                </button>
-              </div>
-            )}
-
-            {activeNeed === 'clothes' && (
-              <div className="flex gap-4 animate-pop-in">
-                <button
-                  onClick={() => completeCareAction('scarf')}
-                  className="bg-white/90 backdrop-blur-xl px-6 py-4 rounded-full shadow-[0_10px_25px_-5px_rgba(140,179,105,0.2)] border border-white flex items-center gap-2 hover:scale-105 active:scale-95 transition-all text-[#2A3B22] font-bold"
-                >
-                  <span className="text-2xl">🧣</span> Warm Scarf
-                </button>
-                <button
-                  onClick={() => completeCareAction('hat')}
-                  className="bg-white/90 backdrop-blur-xl px-6 py-4 rounded-full shadow-[0_10px_25px_-5px_rgba(140,179,105,0.2)] border border-white flex items-center gap-2 hover:scale-105 active:scale-95 transition-all text-[#2A3B22] font-bold"
-                >
-                  <span className="text-2xl">👒</span> Cozy Hat
-                </button>
-              </div>
-            )}
-
-            {/* Default calm message when no need is selected */}
-            {!activeNeed && !showHearts && (
-              <p className="font-story text-[#8A9A80] text-lg sm:text-xl font-light italic opacity-80 animate-pop-in text-center">
-                Sprout is feeling peaceful.
-              </p>
+            ) : (
+              !showHearts && (
+                <p className="font-story text-[#8A9A80] text-lg sm:text-xl font-light italic opacity-80 animate-pop-in text-center">
+                  Choose a gift to share with Sprout.
+                  {sharedGiftId ? ' Thank you for helping both of you grow.' : ''}
+                </p>
+              )
             )}
           </div>
-
         </main>
       </div>
     </>
