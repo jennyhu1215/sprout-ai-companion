@@ -3,6 +3,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
 import Link from "next/link";
+import { useGrowth } from '@/features/growth/GrowthProvider';
+import { buildAdventureCompletion, careGiftEmoji, careGiftLabels } from '@/features/growth/growthLogic';
+import type { AdventureCompletion } from '@/features/growth/types';
 
 
 // --- TYPES ---
@@ -26,8 +29,50 @@ interface Task {
   status: TaskStatus;
 }
 
+interface ChatApiResponse {
+  reply: string;
+  tasks: {
+    title: string;
+    estimatedMinutes: number;
+  }[];
+}
+
+const confettiColors = ['#8CB369', '#DDEBCF', '#3D5A2B', '#fbbf24', '#f87171', '#60a5fa'];
+
+const confettiPieces = Array.from({ length: 60 }, (_, index) => {
+  const left = (index * 37 + (index % 5) * 7) % 100;
+
+  return {
+    id: index,
+    left: `${left}%`,
+    backgroundColor: confettiColors[index % confettiColors.length],
+    animationDelay: `${(index % 8) * 0.04}s`,
+    animationDuration: `${3 + (index % 9) * 0.18}s`,
+  };
+});
+
+function buildFallbackPlan(userText: string): ChatApiResponse {
+  const taskTitles = userText
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .slice(0, 3);
+
+  const titles = taskTitles.length > 0 ? taskTitles : ['Start with one small task', 'Take a gentle break', 'Finish with one proud step'];
+
+  return {
+    reply: "I made a gentle path from what you shared. Let's take it one small step at a time.",
+    tasks: titles.map((title, index) => ({
+      title,
+      estimatedMinutes: index === 0 ? 20 : 15,
+    })),
+  };
+}
+
 // --- MAIN COMPONENT ---
 export default function PlanningScene() {
+  const { completeAdventure, state: growthState } = useGrowth();
+
   // App State
   const [appState, setAppState] = useState<AppState>('chatting');
   const [sproutEmotion, setSproutEmotion] = useState<SproutEmotion>('waiting');
@@ -49,6 +94,9 @@ export default function PlanningScene() {
   const [inputValue, setInputValue] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [journeyReply, setJourneyReply] = useState("I'm ready when you are!");
+  const [currentAdventureId, setCurrentAdventureId] = useState<string | null>(null);
+  const [earnedCompletion, setEarnedCompletion] = useState<AdventureCompletion | null>(null);
 
   // Focus Mode State
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
@@ -81,7 +129,6 @@ export default function PlanningScene() {
   // Focus Mode Fake Timer Progress
   useEffect(() => {
     if (appState === 'focus') {
-      setFocusProgress(0);
       const timer = setInterval(() => {
         setFocusProgress((prev) => {
           if (prev >= 98) {
@@ -97,7 +144,7 @@ export default function PlanningScene() {
 
   // --- HANDLERS ---
 
-  const handleSend = (e: React.FormEvent) => {
+  const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inputValue.trim()) return;
 
@@ -108,26 +155,69 @@ export default function PlanningScene() {
     setSproutEmotion('thinking');
     setAppState('planning');
 
-    // Simulate Sprout being smart & organizing tasks
-    setTimeout(() => {
+    try {
+      const response = await fetch('/api/chat', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ message: userText }),
+      });
+
+      if (!response.ok) {
+        throw new Error('Sprout chat request failed');
+      }
+
+      const data = (await response.json()) as ChatApiResponse;
       setIsTyping(false);
       setSproutEmotion('happy');
+      setCurrentAdventureId(`adventure-${Date.now()}`);
+      setEarnedCompletion(null);
 
-      const newTasks: Task[] = [
-        { id: 't1', title: userText.split(',')[0] || 'Important Task', category: 'Morning', difficulty: 'medium', estimatedTime: '20m', status: 'idle' },
-        { id: 't2', title: userText.split(',')[1]?.trim() || 'Creative Play', category: 'Afternoon', difficulty: 'easy', estimatedTime: '30m', status: 'idle' },
-        { id: 't3', title: userText.split(',')[2]?.trim() || 'Wind Down & Relax', category: 'Evening', difficulty: 'easy', estimatedTime: '15m', status: 'idle' },
-      ];
+      const categories: TaskCategory[] = ['Morning', 'Afternoon', 'Evening'];
+      const newTasks: Task[] = data.tasks.map((task, index) => ({
+        id: `t${index + 1}`,
+        title: task.title,
+        category: categories[index] ?? 'Evening',
+        difficulty: index === 0 ? 'medium' : 'easy',
+        estimatedTime: `${task.estimatedMinutes}m`,
+        status: 'idle',
+      }));
 
+      setMessages(prev => [...prev, { id: `${Date.now()}-sprout`, sender: 'sprout', text: data.reply }]);
+      setJourneyReply(data.reply);
       setTasks(newTasks);
       setAppState('journey');
 
       setTimeout(() => setSproutEmotion('waiting'), 3000);
-    }, 3500);
+    } catch {
+      const data = buildFallbackPlan(userText);
+      setIsTyping(false);
+      setSproutEmotion('happy');
+      setCurrentAdventureId(`adventure-${Date.now()}`);
+      setEarnedCompletion(null);
+
+      const categories: TaskCategory[] = ['Morning', 'Afternoon', 'Evening'];
+      const newTasks: Task[] = data.tasks.map((task, index) => ({
+        id: `t${index + 1}`,
+        title: task.title,
+        category: categories[index] ?? 'Evening',
+        difficulty: index === 0 ? 'medium' : 'easy',
+        estimatedTime: `${task.estimatedMinutes}m`,
+        status: 'idle',
+      }));
+
+      setMessages(prev => [...prev, { id: `${Date.now()}-sprout`, sender: 'sprout', text: data.reply }]);
+      setJourneyReply(data.reply);
+      setTasks(newTasks);
+      setAppState('journey');
+      setTimeout(() => setSproutEmotion('waiting'), 3000);
+    }
   };
 
   const startTask = (id: string) => {
     setActiveTaskId(id);
+    setFocusProgress(0);
     setAppState('focus');
     setSproutEmotion('happy');
     setTimeout(() => setSproutEmotion('focusing'), 2000);
@@ -136,13 +226,33 @@ export default function PlanningScene() {
   const completeFocusTask = () => {
     if (!activeTaskId) return;
 
+    const updatedTasks = tasks.map(t => t.id === activeTaskId ? { ...t, status: 'completed' as TaskStatus } : t);
+
     // Celebration sequence
     setAppState('journey');
     setSproutEmotion('proud');
     setShowConfetti(true);
 
-    setTasks(tasks.map(t => t.id === activeTaskId ? { ...t, status: 'completed' } : t));
+    setTasks(updatedTasks);
     setActiveTaskId(null);
+
+    const adventureIsComplete = updatedTasks.length > 0 && updatedTasks.every((task) => task.status === 'completed');
+    const adventureAlreadyAwarded = currentAdventureId
+      ? growthState.adventures.some((adventure) => adventure.id === currentAdventureId)
+      : false;
+
+    if (adventureIsComplete && currentAdventureId && !adventureAlreadyAwarded) {
+      const completion = buildAdventureCompletion({
+        id: currentAdventureId,
+        adventureTitle: "Today's Adventure",
+        completedTaskTitles: updatedTasks.map((task) => task.title),
+        aiReply: journeyReply,
+      });
+
+      completeAdventure(completion);
+      setEarnedCompletion(completion);
+      setJourneyReply(`Adventure complete. You brought back a little ${careGiftLabels[completion.earnedCareGift]}.`);
+    }
 
     const xpGain = 50;
     setFloatingXp({ id: Date.now(), amount: xpGain });
@@ -187,12 +297,12 @@ export default function PlanningScene() {
       {/* Floating Sprout Messages (Outside Chat) */}
       {appState === 'journey' && sproutEmotion === 'waiting' && (
         <div className="absolute -right-4 top-10 bg-white/90 backdrop-blur-md px-4 py-3 rounded-2xl rounded-bl-sm shadow-lg border border-white text-sm font-bold text-[#3D5A2B] animate-[float-up-fade_4s_ease-in-out_infinite] opacity-0">
-          I'm ready when you are!
+          {journeyReply}
         </div>
       )}
       {appState === 'focus' && (
         <div className="absolute -bottom-6 bg-white/90 backdrop-blur-md px-6 py-3 rounded-[2rem] shadow-[0_10px_30px_-10px_rgba(140,179,105,0.4)] border border-white text-[#3D5A2B] font-bold text-lg animate-[slide-up_0.6s_ease-out]">
-          You're doing great. I'm right here. 💚
+          You&apos;re doing great. I&apos;m right here. 💚
         </div>
       )}
     </div>
@@ -276,17 +386,17 @@ export default function PlanningScene() {
       <div className="min-h-screen bg-[#F8F4EC] bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-[#F8F4EC] via-[#F8F4EC] to-[#DDEBCF]/30 text-[#3D5A2B] font-sans flex flex-col relative overflow-hidden">
 
         {/* Confetti Overlay */}
-        {showConfetti && (
+            {showConfetti && (
           <div className="fixed inset-0 pointer-events-none z-50 overflow-hidden">
-            {[...Array(60)].map((_, i) => (
+            {confettiPieces.map((piece) => (
               <div
-                key={i}
+                key={piece.id}
                 className="confetti rounded-sm"
                 style={{
-                  left: `${Math.random() * 100}%`,
-                  backgroundColor: ['#8CB369', '#DDEBCF', '#3D5A2B', '#fbbf24', '#f87171', '#60a5fa'][Math.floor(Math.random() * 6)],
-                  animationDelay: `${Math.random() * 0.3}s`,
-                  animationDuration: `${3 + Math.random() * 2}s`
+                  left: piece.left,
+                  backgroundColor: piece.backgroundColor,
+                  animationDelay: piece.animationDelay,
+                  animationDuration: piece.animationDuration
                 }}
               />
             ))}
@@ -319,7 +429,20 @@ export default function PlanningScene() {
   </Link>
 
   {/* XP */}
-  ...
+  <div className="relative">
+    {floatingXp && (
+      <div
+        key={floatingXp.id}
+        className="absolute -top-8 left-1/2 -translate-x-1/2 text-[#8CB369] font-extrabold animate-[float-up-fade_1s_ease-out_forwards]"
+      >
+        +{floatingXp.amount}
+      </div>
+    )}
+    <div className="bg-white/80 backdrop-blur-xl px-4 py-2.5 rounded-[1.25rem] shadow-sm border border-white flex items-center gap-2">
+      <span className="text-[#8CB369] font-extrabold">{xp}</span>
+      <span className="text-[#3D5A2B]/50 text-xs font-bold uppercase tracking-wider">XP</span>
+    </div>
+  </div>
 </header>
 
         {/* Main Content Area */}
@@ -367,7 +490,7 @@ export default function PlanningScene() {
             <div className="flex-1 px-4 sm:px-8 mt-6 max-w-2xl mx-auto w-full animate-[slide-up_0.6s_ease-out]">
 
               <div className="bg-white/80 backdrop-blur-2xl rounded-[2.5rem] p-6 sm:p-8 shadow-[0_20px_50px_-15px_rgba(140,179,105,0.2)] border border-white">
-                <h2 className="text-2xl font-extrabold text-[#3D5A2B] mb-8 text-center tracking-tight">Today's Adventure</h2>
+                <h2 className="text-2xl font-extrabold text-[#3D5A2B] mb-8 text-center tracking-tight">Today&apos;s Adventure</h2>
 
                 <div className="relative pl-6 sm:pl-10">
                   {/* The Vertical Path Line */}
@@ -427,6 +550,27 @@ export default function PlanningScene() {
                     );
                   })}
                 </div>
+
+                {earnedCompletion && (
+                  <div className="mt-8 bg-[#F8F4EC] rounded-[2rem] p-6 border border-[#DDEBCF] text-center animate-[slide-up_0.5s_ease-out]">
+                    <div className="text-4xl mb-3">{careGiftEmoji[earnedCompletion.earnedCareGift]}</div>
+                    <p className="text-[#8CB369] text-xs font-bold uppercase tracking-widest mb-2">
+                      Adventure complete
+                    </p>
+                    <h3 className="text-2xl font-extrabold text-[#3D5A2B] mb-3">
+                      You brought back a little {careGiftLabels[earnedCompletion.earnedCareGift]}.
+                    </h3>
+                    <p className="text-[#3D5A2B]/70 font-medium leading-relaxed mb-5">
+                      Take it to Sprout so you can grow together.
+                    </p>
+                    <Link
+                      href="/care"
+                      className="inline-flex items-center justify-center bg-[#8CB369] text-white font-extrabold px-6 py-3 rounded-[1.5rem] hover:bg-[#7aa056] hover:scale-105 active:scale-95 transition-all shadow-md"
+                    >
+                      Visit Sprout
+                    </Link>
+                  </div>
+                )}
               </div>
             </div>
           )}

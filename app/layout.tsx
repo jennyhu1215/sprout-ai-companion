@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Nunito } from "next/font/google";
+import { GrowthProvider } from "@/features/growth/GrowthProvider";
 import "./globals.css";
 
 const nunito = Nunito({
@@ -20,7 +21,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={nunito.className}>
-      <body className="antialiased">{children}</body>
+      <body className="antialiased">
+        <GrowthProvider>{children}</GrowthProvider>
+      </body>
     </html>
   );
 }

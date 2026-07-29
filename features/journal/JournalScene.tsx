@@ -1,62 +1,34 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
-
-/* ============================================================
-   MOCK DATA
-   ============================================================ */
+import { useGrowth } from '@/features/growth/GrowthProvider';
+import { careGiftEmoji, formatGrowthDate, traitLabels } from '@/features/growth/growthLogic';
+import type { CareGiftId, GrowthMilestone } from '@/features/growth/types';
 
 type FlowerType = 'sunflower' | 'lavender' | 'tulip';
 
-interface Memory {
-  id: string;
-  date: string;
-  trait: string;
-  description: string;
-  flowerType: FlowerType;
-  reflection: string[];
-}
-
-const MEMORIES: Memory[] = [
-  {
-    id: '1',
-    date: 'July 22, 2026',
-    trait: 'Independence',
-    description: 'Completed homework without reminders, finding a quiet rhythm of your own.',
-    flowerType: 'sunflower',
-    reflection: [
-      "I remember how independent you were today.",
-      "You took charge of your time so gently.",
-      "I was so proud watching you grow."
-    ],
-  },
-  {
-    id: '2',
-    date: 'July 20, 2026',
-    trait: 'Courage',
-    description: 'Started math even though it felt difficult. You took a deep breath and tried anyway.',
-    flowerType: 'lavender',
-    reflection: [
-      "I remember how brave you were today.",
-      "Even when things felt hard, you didn't give up.",
-      "I was so proud watching you try."
-    ],
-  },
-  {
-    id: '3',
-    date: 'July 18, 2026',
-    trait: 'Responsibility',
-    description: 'Finished piano practice before dinner, showing beautiful dedication to your growth.',
-    flowerType: 'tulip',
-    reflection: [
-      "I remember your focus and dedication today.",
-      "Taking care of your promises makes our garden shine.",
-      "Every step forward is a joy to share."
-    ],
-  },
+const particles = [
+  { id: 1, x: 9, y: 18, size: 3, duration: 24, delay: 0.2 },
+  { id: 2, x: 18, y: 72, size: 4, duration: 27, delay: 2.1 },
+  { id: 3, x: 31, y: 38, size: 2, duration: 19, delay: 1.3 },
+  { id: 4, x: 43, y: 84, size: 4, duration: 26, delay: 4.4 },
+  { id: 5, x: 57, y: 20, size: 3, duration: 21, delay: 0.8 },
+  { id: 6, x: 67, y: 61, size: 5, duration: 29, delay: 3.2 },
+  { id: 7, x: 78, y: 32, size: 2, duration: 18, delay: 1.7 },
+  { id: 8, x: 89, y: 76, size: 4, duration: 25, delay: 4.9 },
+  { id: 9, x: 24, y: 52, size: 3, duration: 22, delay: 2.6 },
+  { id: 10, x: 52, y: 92, size: 2, duration: 20, delay: 5 },
+  { id: 11, x: 82, y: 14, size: 3, duration: 23, delay: 1.1 },
+  { id: 12, x: 94, y: 44, size: 4, duration: 28, delay: 3.8 },
 ];
+
+function flowerForGift(gift: CareGiftId): FlowerType {
+  if (gift === 'kindness') return 'tulip';
+  if (gift === 'courage') return 'lavender';
+  return 'sunflower';
+}
 
 /* ============================================================
    BOTANICAL ILLUSTRATIONS
@@ -77,11 +49,11 @@ const BotanicalFlower = ({ type, className = '' }: { type: FlowerType; className
           <path d="M49,80 Q35,75 38,60 Q45,65 49,80" fill="#8A9A80" opacity="0.6" />
           <path d="M51,90 Q65,85 62,70 Q55,75 51,90" fill="#8A9A80" opacity="0.5" />
           <g transform="translate(50, 40)">
-            {[...Array(14)].map((_, i) => (
+            {Array.from({ length: 14 }).map((_, i) => (
               <path
                 key={i}
                 d="M0,0 Q-4,-15 0,-22 Q4,-15 0,0"
-                fill={i % 2 === 0 ? "#D9C27E" : "#C5AE6A"}
+                fill={i % 2 === 0 ? '#D9C27E' : '#C5AE6A'}
                 opacity="0.85"
                 transform={`rotate(${i * (360 / 14)})`}
               />
@@ -104,12 +76,13 @@ const BotanicalFlower = ({ type, className = '' }: { type: FlowerType; className
           <path d="M51,95 Q42,75 44,50" fill="none" stroke="url(#lavender-stem)" strokeWidth="1" />
           <path d="M50,85 Q60,65 57,40" fill="none" stroke="url(#lavender-stem)" strokeWidth="1" />
           <g transform="translate(50, 35)">
-            {[...Array(8)].map((_, i) => (
+            {Array.from({ length: 8 }).map((_, i) => (
               <ellipse
                 key={`main-${i}`}
                 cx={Math.sin(i) * 3}
                 cy={-i * 4 + 10}
-                rx="2.5" ry="4"
+                rx="2.5"
+                ry="4"
                 fill="#A59CB8"
                 opacity="0.8"
                 transform={`rotate(${i * 15})`}
@@ -117,12 +90,12 @@ const BotanicalFlower = ({ type, className = '' }: { type: FlowerType; className
             ))}
           </g>
           <g transform="translate(45, 52)">
-            {[...Array(5)].map((_, i) => (
+            {Array.from({ length: 5 }).map((_, i) => (
               <ellipse key={`left-${i}`} cx={Math.sin(i) * 2} cy={-i * 4} rx="2" ry="3.5" fill="#8E82A5" opacity="0.7" />
             ))}
           </g>
           <g transform="translate(56, 44)">
-            {[...Array(6)].map((_, i) => (
+            {Array.from({ length: 6 }).map((_, i) => (
               <ellipse key={`right-${i}`} cx={Math.sin(i) * 2} cy={-i * 4} rx="2" ry="3.5" fill="#A59CB8" opacity="0.8" />
             ))}
           </g>
@@ -162,27 +135,16 @@ const BotanicalFlower = ({ type, className = '' }: { type: FlowerType; className
 
 export default function JournalScene() {
   const router = useRouter();
+  const { state } = useGrowth();
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const [selectedMemory, setSelectedMemory] = useState<Memory | null>(null);
+  const [selectedMilestone, setSelectedMilestone] = useState<GrowthMilestone | null>(null);
   const [isLeaving, setIsLeaving] = useState(false);
 
-  // Slow ambient particles / dust
-  const [particles, setParticles] = useState<{ id: number; x: number; y: number; duration: number; delay: number }[]>([]);
-
-  useEffect(() => {
-    const generated = Array.from({ length: 15 }).map((_, i) => ({
-      id: i,
-      x: Math.random() * 100,
-      y: Math.random() * 100,
-      duration: Math.random() * 15 + 15,
-      delay: Math.random() * 5,
-    }));
-    setParticles(generated);
-  }, []);
+  const milestones = state.milestones;
 
   const handleBack = () => {
-    if (selectedMemory) {
-      setSelectedMemory(null);
+    if (selectedMilestone) {
+      setSelectedMilestone(null);
       return;
     }
     setIsLeaving(true);
@@ -241,28 +203,25 @@ export default function JournalScene() {
           isLeaving ? 'animate-exit' : ''
         }`}
       >
-        {/* Soft Ambient Environment / Lighting */}
         <div className="fixed inset-0 pointer-events-none z-0 flex items-center justify-center">
           <div className="absolute w-[80vw] h-[80vw] max-w-[800px] max-h-[800px] bg-gradient-to-tr from-[#E3E9DD]/40 to-[#F1EAD7]/40 rounded-full blur-[100px] opacity-70 animate-breathe" />
         </div>
 
-        {/* Floating Dust / Pollen */}
-        {particles.map((p) => (
+        {particles.map((particle) => (
           <div
-            key={p.id}
+            key={particle.id}
             className="fixed rounded-full bg-[#D4C391]/40 pointer-events-none z-0 animate-drift"
             style={{
-              width: `${Math.random() * 3 + 2}px`,
-              height: `${Math.random() * 3 + 2}px`,
-              left: `${p.x}%`,
-              top: `${p.y}%`,
-              animationDuration: `${p.duration}s`,
-              animationDelay: `${p.delay}s`,
+              width: `${particle.size}px`,
+              height: `${particle.size}px`,
+              left: `${particle.x}%`,
+              top: `${particle.y}%`,
+              animationDuration: `${particle.duration}s`,
+              animationDelay: `${particle.delay}s`,
             }}
           />
         ))}
 
-        {/* Delicate Foliage Framing */}
         <div className="fixed top-0 left-0 w-64 h-64 pointer-events-none opacity-30 mix-blend-multiply z-0">
           <svg viewBox="0 0 100 100" className="w-full h-full animate-sway">
             <path d="M0,0 Q30,10 50,40" fill="none" stroke="#8A9A80" strokeWidth="1" />
@@ -271,31 +230,30 @@ export default function JournalScene() {
           </svg>
         </div>
 
-        {/* Return / Back Button */}
         <button
           onClick={handleBack}
           className="absolute top-10 left-8 z-50 flex items-center gap-3 text-[#8A9A80] hover:text-[#2A3B22] transition-colors duration-500 focus:outline-none cursor-pointer"
+          aria-label={selectedMilestone ? 'Return to Memory Garden' : 'Return home'}
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
             <path d="M19 12H5M12 19l-7-7 7-7" />
           </svg>
           <span className="text-sm tracking-widest uppercase font-light">
-            {selectedMemory ? 'Return to Garden' : 'Return'}
+            {selectedMilestone ? 'Return to Garden' : 'Return'}
           </span>
         </button>
 
-        {!selectedMemory ? (
+        {!selectedMilestone ? (
           <>
-            {/* Header / Sprout Area (Garden View) */}
             <header className="relative pt-24 pb-16 px-6 z-20 flex flex-col items-center justify-center shrink-0 animate-enter" style={{ animationDelay: '0.1s' }}>
               <div className="relative w-24 h-24 sm:w-28 sm:h-28 mb-8 animate-breathe drop-shadow-sm pointer-events-none">
-                 <Image
-                    src="/sprout1.png"
-                    alt="Sprout resting gently"
-                    fill
-                    className="object-contain"
-                    priority
-                  />
+                <Image
+                  src="/sprout1.png"
+                  alt="Sprout resting gently"
+                  fill
+                  className="object-contain"
+                  priority
+                />
               </div>
 
               <div className="flex flex-col items-center gap-4 text-center max-w-lg">
@@ -308,98 +266,98 @@ export default function JournalScene() {
               </div>
             </header>
 
-            {/* Editorial Story Flow (Garden List) */}
             <main className="flex-1 w-full max-w-3xl mx-auto px-6 pb-32 z-10 overflow-y-auto no-scrollbar relative">
-              <div className="flex flex-col gap-0">
-                {MEMORIES.map((memory, index) => {
-                  const isHovered = hoveredId === memory.id;
+              {milestones.length === 0 ? (
+                <div className="min-h-[320px] flex flex-col items-center justify-center text-center opacity-0 animate-enter">
+                  <div className="relative w-36 h-44 mb-8">
+                    <BotanicalFlower type="sunflower" className="animate-sway opacity-70" />
+                  </div>
+                  <h2 className="font-story text-3xl sm:text-4xl text-[#2A3B22] mb-4">
+                    Your biggest moments of growth will bloom here.
+                  </h2>
+                  <p className="text-[#8A9A80] leading-loose font-light max-w-md">
+                    Complete an adventure, share a care gift with Sprout, and this garden will remember what the moment meant.
+                  </p>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-0">
+                  {milestones.map((milestone, index) => {
+                    const isHovered = hoveredId === milestone.id;
 
-                  return (
-                    <div
-                      key={memory.id}
-                      onMouseEnter={() => setHoveredId(memory.id)}
-                      onMouseLeave={() => setHoveredId(null)}
-                      onClick={() => setSelectedMemory(memory)}
-                      className="group relative flex flex-col sm:flex-row items-center gap-10 py-16 sm:py-24 border-b border-[#8A9A80]/10 last:border-0 opacity-0 animate-enter cursor-pointer"
-                      style={{ animationDelay: `${0.3 + index * 0.2}s` }}
-                    >
-                      {/* Flower Illustration */}
-                      <div className="w-full sm:w-2/5 flex justify-center shrink-0 pointer-events-none">
-                        <div className={`relative w-32 h-40 sm:w-40 sm:h-48 transition-transform duration-1000 origin-bottom ${
-                          isHovered ? 'scale-105 rotate-1' : 'scale-100 rotate-0'
-                        }`}>
-                          <div className={`absolute inset-0 bg-white/40 blur-2xl rounded-full transition-opacity duration-1000 ${
-                            isHovered ? 'opacity-100' : 'opacity-0'
-                          }`} />
-                          <BotanicalFlower type={memory.flowerType} className="relative z-10 animate-sway" />
+                    return (
+                      <div
+                        key={milestone.id}
+                        onMouseEnter={() => setHoveredId(milestone.id)}
+                        onMouseLeave={() => setHoveredId(null)}
+                        onClick={() => setSelectedMilestone(milestone)}
+                        className="group relative flex flex-col sm:flex-row items-center gap-10 py-16 sm:py-24 border-b border-[#8A9A80]/10 last:border-0 opacity-0 animate-enter cursor-pointer"
+                        style={{ animationDelay: `${0.3 + index * 0.2}s` }}
+                      >
+                        <div className="w-full sm:w-2/5 flex justify-center shrink-0 pointer-events-none">
+                          <div className={`relative w-36 h-44 sm:w-44 sm:h-52 transition-transform duration-1000 origin-bottom ${
+                            isHovered ? 'scale-105 rotate-1' : 'scale-100 rotate-0'
+                          }`}>
+                            <div className={`absolute inset-0 bg-white/40 blur-2xl rounded-full transition-opacity duration-1000 ${
+                              isHovered ? 'opacity-100' : 'opacity-0'
+                            }`} />
+                            <BotanicalFlower type={flowerForGift(milestone.careGift)} className="relative z-10 animate-sway" />
+                          </div>
                         </div>
-                      </div>
 
-                      {/* Editorial Text Content */}
-                      <div className="w-full sm:w-3/5 flex flex-col text-center sm:text-left z-10">
-                        <span className="text-[#8A9A80] tracking-widest uppercase text-xs mb-3 font-light">
-                          {memory.date}
-                        </span>
-
-                        <h2 className="font-story text-3xl sm:text-4xl text-[#2A3B22] mb-4 transition-colors duration-500 group-hover:text-[#4A5542]">
-                          {memory.trait}
-                        </h2>
-
-                        <p className="text-[#5C6656] text-sm sm:text-base leading-loose font-light max-w-sm mx-auto sm:mx-0">
-                          {memory.description}
-                        </p>
-
-                        <div className={`mt-8 flex items-center justify-center sm:justify-start gap-3 text-[#8A9A80] transition-all duration-700 ${
-                          isHovered ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2'
-                        }`}>
-                          <span className="text-xs tracking-widest uppercase">
-                            Revisit moment
+                        <div className="w-full sm:w-3/5 flex flex-col text-center sm:text-left z-10">
+                          <span className="text-[#8A9A80] tracking-widest uppercase text-xs mb-3 font-light">
+                            {formatGrowthDate(milestone.createdAt)} · {careGiftEmoji[milestone.careGift]}
                           </span>
-                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" className="opacity-70">
-                            <path d="M5 12h14M12 5l7 7-7 7" />
-                          </svg>
+
+                          <h2 className="font-story text-3xl sm:text-4xl text-[#2A3B22] mb-4 transition-colors duration-500 group-hover:text-[#4A5542]">
+                            {milestone.title}
+                          </h2>
+
+                          <p className="text-[#5C6656] text-sm sm:text-base leading-loose font-light max-w-sm mx-auto sm:mx-0">
+                            {milestone.story}
+                          </p>
+
+                          <div className={`mt-8 flex items-center justify-center sm:justify-start gap-3 text-[#8A9A80] transition-all duration-700 ${
+                            isHovered ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2'
+                          }`}>
+                            <span className="text-xs tracking-widest uppercase">
+                              Revisit moment
+                            </span>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" className="opacity-70">
+                              <path d="M5 12h14M12 5l7 7-7 7" />
+                            </svg>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
             </main>
           </>
         ) : (
-          /* ============================================================
-             IMMERSIVE STORYBOOK MEMORY VIEW ("Revisit Moment")
-             ============================================================ */
           <div className="absolute inset-0 z-30 bg-[#F8F6F0]/95 backdrop-blur-md flex flex-col items-center justify-center px-6 overflow-y-auto no-scrollbar animate-cinematic">
-
-            {/* Ambient soft glow behind immersive card */}
             <div className="absolute w-[600px] h-[600px] bg-gradient-to-tr from-[#E3E9DD]/60 to-[#F5EEDB]/60 rounded-full blur-[100px] pointer-events-none" />
 
             <div className="relative w-full max-w-2xl mx-auto flex flex-col items-center text-center py-20 z-10">
-
-              {/* Large Botanical Illustration */}
               <div className="relative w-40 h-48 sm:w-48 sm:h-56 mb-8 animate-sway">
                 <div className="absolute inset-0 bg-white/60 blur-3xl rounded-full" />
-                <BotanicalFlower type={selectedMemory.flowerType} className="relative z-10" />
+                <BotanicalFlower type={flowerForGift(selectedMilestone.careGift)} className="relative z-10" />
               </div>
 
-              {/* Date & Title */}
               <span className="text-[#8A9A80] tracking-widest uppercase text-xs mb-3 font-light">
-                {selectedMemory.date}
+                {formatGrowthDate(selectedMilestone.createdAt)} · {traitLabels[selectedMilestone.growthTrait]}
               </span>
               <h1 className="font-story text-4xl sm:text-5xl text-[#2A3B22] mb-6 font-normal">
-                {selectedMemory.trait}
+                {selectedMilestone.title}
               </h1>
 
-              {/* Handwritten style paragraph */}
               <p className="font-story italic text-[#5C6656] text-lg sm:text-xl leading-relaxed max-w-lg mb-12">
-                &ldquo;{selectedMemory.description}&rdquo;
+                &ldquo;{selectedMilestone.story}&rdquo;
               </p>
 
-              {/* Divider element */}
               <div className="w-12 h-[1px] bg-[#8A9A80]/30 mb-12" />
 
-              {/* Sprout's Reflection */}
               <div className="flex flex-col sm:flex-row items-center gap-6 bg-white/70 backdrop-blur-sm px-8 py-6 rounded-[2.5rem] border border-white/80 shadow-[0_10px_30px_-10px_rgba(140,179,105,0.15)] max-w-lg">
                 <div className="relative w-20 h-20 shrink-0 animate-breathe">
                   <Image
@@ -409,19 +367,19 @@ export default function JournalScene() {
                     className="object-contain"
                   />
                 </div>
-                <div className="flex flex-col text-center sm:text-left gap-1">
+                <div className="flex flex-col text-center sm:text-left gap-2">
                   <span className="text-[#8A9A80] text-[10px] tracking-widest uppercase font-light">Sprout&apos;s Reflection</span>
-                  {selectedMemory.reflection.map((line, idx) => (
-                    <p key={idx} className="font-story text-[#2A3B22] text-sm sm:text-base font-normal">
-                      {line}
-                    </p>
-                  ))}
+                  <p className="font-story text-[#2A3B22] text-sm sm:text-base font-normal">
+                    This moment helped Sprout grow because it came from something Emma practiced in herself.
+                  </p>
+                  <p className="font-story text-[#2A3B22] text-sm sm:text-base font-normal">
+                    {selectedMilestone.parentInsight}
+                  </p>
                 </div>
               </div>
 
-              {/* Return to Garden Button at bottom */}
               <button
-                onClick={() => setSelectedMemory(null)}
+                onClick={() => setSelectedMilestone(null)}
                 className="mt-16 text-xs uppercase tracking-widest text-[#8A9A80] hover:text-[#2A3B22] transition-colors duration-300 py-2 px-6 rounded-full border border-[#8A9A80]/20 hover:border-[#2A3B22]/40"
               >
                 ← Return to Garden
@@ -430,7 +388,6 @@ export default function JournalScene() {
           </div>
         )}
 
-        {/* Soft Fade at bottom */}
         <div className="fixed bottom-0 left-0 right-0 h-32 bg-gradient-to-t from-[#F8F6F0] to-transparent pointer-events-none z-20" />
       </div>
     </>

@@ -3,15 +3,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
+import type { CareCompletion, CareGiftId } from '@/features/growth/types';
 
-export type CareGiftId = 'sunshine' | 'kindness' | 'courage';
-
-export type CareCompletion = {
-  giftId: CareGiftId;
-  giftLabel: string;
-  trait: string;
-  reflection: string;
-};
+export type { CareCompletion, CareGiftId } from '@/features/growth/types';
 
 type CareSceneProps = {
   availableGifts?: Partial<Record<CareGiftId, number>>;
@@ -150,7 +144,7 @@ export default function CareScene({
 
   const [selectedGiftId, setSelectedGiftId] = useState<CareGiftId | null>(null);
   const [sharedGiftId, setSharedGiftId] = useState<CareGiftId | null>(null);
-  const [inventory, setInventory] = useState<Record<CareGiftId, number>>(() => buildInitialInventory(availableGifts));
+  const [localInventory, setLocalInventory] = useState<Record<CareGiftId, number>>(() => buildInitialInventory(availableGifts));
   const [emotion, setEmotion] = useState<SproutEmotion>('idle');
   const [speech, setSpeech] = useState<{ text: string; visible: boolean }>({ text: '', visible: false });
   const [isLeaving, setIsLeaving] = useState(false);
@@ -160,6 +154,10 @@ export default function CareScene({
   const selectedGift = useMemo(
     () => careGifts.find((gift) => gift.id === selectedGiftId) ?? null,
     [selectedGiftId]
+  );
+  const inventory = useMemo(
+    () => availableGifts ? buildInitialInventory(availableGifts) : localInventory,
+    [availableGifts, localInventory]
   );
 
   useEffect(() => {
@@ -195,10 +193,12 @@ export default function CareScene({
       ? `${selectedGift.reflection} ${growthReflection}`
       : selectedGift.reflection;
 
-    setInventory((current) => ({
-      ...current,
-      [selectedGift.id]: Math.max(0, current[selectedGift.id] - 1),
-    }));
+    if (!availableGifts) {
+      setLocalInventory((current) => ({
+        ...current,
+        [selectedGift.id]: Math.max(0, current[selectedGift.id] - 1),
+      }));
+    }
     setSharedGiftId(selectedGift.id);
     setSelectedGiftId(null);
     setEmotion('excited');
