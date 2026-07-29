@@ -14,7 +14,10 @@ export type PlanningStage =
   | 'discover-goal'
   | 'clarify'
   | 'shape-plan'
-  | 'plan-ready';
+  | 'plan-active'
+  | 'revising';
+
+export type PlanningPlanAction = 'none' | 'create' | 'revise';
 
 export type PlanningGrowth = {
   trait: GrowthTrait;

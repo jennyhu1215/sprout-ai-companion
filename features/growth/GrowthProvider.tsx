@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useState } from 'react';
 import { buildMilestoneFromAdventure, emptyGiftInventory } from './growthLogic';
 import type { AdventureCompletion, CareCompletion, CareGiftId, GrowthMilestone, GrowthState, GrowthTrait } from './types';
+import { resetDailyPlanningSessions } from '@/features/planning/dailyPlanning';
 
 const STORAGE_KEY = 'sprout:growth-loop:v1';
 
@@ -254,4 +255,5 @@ export function useGrowth() {
 export function resetGrowthDemoState() {
   if (typeof window === 'undefined') return;
   window.localStorage.removeItem(STORAGE_KEY);
+  resetDailyPlanningSessions();
 }

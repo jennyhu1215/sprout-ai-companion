@@ -5,7 +5,13 @@ import Image from 'next/image';
 import Link from "next/link";
 import { useGrowth } from '@/features/growth/GrowthProvider';
 import { buildAdventureCompletion, careGiftEmoji, careGiftLabels } from '@/features/growth/growthLogic';
-import type { AdventureCompletion, PlanningGrowth, PlanningStage } from '@/features/growth/types';
+import type { AdventureCompletion, PlanningGrowth, PlanningPlanAction, PlanningStage } from '@/features/growth/types';
+import {
+  getLocalDateKey,
+  loadDailyPlanningSession,
+  saveDailyPlanningSession,
+  type DailyAdventureStatus,
+} from '@/features/planning/dailyPlanning';
 
 
 // --- TYPES ---
@@ -26,19 +32,33 @@ interface Task {
   category: TaskCategory;
   difficulty: 'easy' | 'medium' | 'hard';
   estimatedTime: string;
+  estimatedMinutes: number;
   status: TaskStatus;
 }
 
 interface ChatApiResponse {
   reply: string;
   stage: PlanningStage;
-  finished: boolean;
+  planAction: PlanningPlanAction;
   tasks: {
     title: string;
     estimatedMinutes: number;
   }[];
   growth: PlanningGrowth | null;
 }
+
+const defaultMessages: Message[] = [
+  {
+    id: 'init-1',
+    sender: 'sprout',
+    text: "I'm so excited for today! What do you have on your mind?",
+  },
+  {
+    id: 'init-2',
+    sender: 'sprout',
+    text: "Tell me everything, and I'll help us organize it into a gentle journey. 🌱",
+  },
+];
 
 const confettiColors = ['#8CB369', '#DDEBCF', '#3D5A2B', '#fbbf24', '#f87171', '#60a5fa'];
 
@@ -62,15 +82,89 @@ function buildPlanningHistory(messages: Message[], nextUserText: string) {
   const firstUserIndex = nextMessages.findIndex((message) => message.sender === 'user');
   const planningMessages = firstUserIndex === -1 ? nextMessages : nextMessages.slice(firstUserIndex);
 
-  return planningMessages.slice(-12).map((message) => ({
+  return planningMessages.slice(-14).map((message) => ({
     role: message.sender === 'user' ? 'user' : 'assistant',
     content: message.text,
   }));
 }
 
+function createDailyAdventureId(dateKey: string) {
+  return `adventure-${dateKey}`;
+}
+
+function taskCategoryForIndex(index: number): TaskCategory {
+  if (index <= 1) return 'Morning';
+  if (index <= 3) return 'Afternoon';
+  return 'Evening';
+}
+
+function normalizeTaskTitle(title: string) {
+  return title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+function buildTasksFromResponse(tasks: ChatApiResponse['tasks'], adventureId: string, revision: number): Task[] {
+  return tasks.map((task, index) => ({
+    id: `${adventureId}-task-${revision}-${index + 1}`,
+    title: task.title,
+    category: taskCategoryForIndex(index),
+    difficulty: index === 0 ? 'easy' : 'medium',
+    estimatedTime: `${task.estimatedMinutes}m`,
+    estimatedMinutes: task.estimatedMinutes,
+    status: 'idle',
+  }));
+}
+
+function mergeRevisedTasks(currentTasks: Task[], revisedTasks: ChatApiResponse['tasks'], adventureId: string, revision: number): Task[] {
+  const completedTasks = currentTasks.filter((task) => task.status === 'completed');
+  const completedTasksByTitle = new Map(completedTasks.map((task) => [normalizeTaskTitle(task.title), task]));
+  const includedCompletedTaskIds = new Set<string>();
+  const reusableIncompleteTasks = new Map(
+    currentTasks
+      .filter((task) => task.status !== 'completed')
+      .map((task) => [normalizeTaskTitle(task.title), task])
+  );
+  const usedIds = new Set(completedTasks.map((task) => task.id));
+  const revisedMergedTasks = revisedTasks.map((task, index) => {
+    const normalizedTitle = normalizeTaskTitle(task.title);
+    const completedTask = completedTasksByTitle.get(normalizedTitle);
+    if (completedTask) {
+      includedCompletedTaskIds.add(completedTask.id);
+      return {
+        ...completedTask,
+        title: task.title,
+        estimatedTime: `${task.estimatedMinutes}m`,
+        estimatedMinutes: task.estimatedMinutes,
+      };
+    }
+
+    const matchingTask = reusableIncompleteTasks.get(normalizedTitle);
+    const id = matchingTask && !usedIds.has(matchingTask.id)
+      ? matchingTask.id
+      : `${adventureId}-task-${revision}-${index + 1}`;
+    usedIds.add(id);
+
+    return {
+      id,
+      title: task.title,
+      category: taskCategoryForIndex(completedTasks.length + index),
+      difficulty: matchingTask?.difficulty ?? (index === 0 ? 'easy' : 'medium'),
+      estimatedTime: `${task.estimatedMinutes}m`,
+      estimatedMinutes: task.estimatedMinutes,
+      status: matchingTask?.status ?? 'idle',
+    } satisfies Task;
+  });
+
+  const omittedCompletedTasks = completedTasks.filter((task) => !includedCompletedTaskIds.has(task.id));
+
+  return [...omittedCompletedTasks, ...revisedMergedTasks];
+}
+
 // --- MAIN COMPONENT ---
 export default function PlanningScene() {
   const { completeAdventure, state: growthState } = useGrowth();
+  const [dateKey] = useState(() => getLocalDateKey());
+  const [sessionLoaded, setSessionLoaded] = useState(false);
+  const [hasDailySession, setHasDailySession] = useState(false);
 
   // App State
   const [appState, setAppState] = useState<AppState>('chatting');
@@ -78,18 +172,7 @@ export default function PlanningScene() {
   const [xp, setXp] = useState(240);
 
   // Data State
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      id: 'init-1',
-      sender: 'sprout',
-      text: "I'm so excited for today! What do you have on your mind?",
-    },
-    {
-      id: 'init-2',
-      sender: 'sprout',
-      text: "Tell me everything, and I'll help us organize it into a gentle journey. 🌱",
-    }
-  ]);
+  const [messages, setMessages] = useState<Message[]>(defaultMessages);
   const [inputValue, setInputValue] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -97,6 +180,12 @@ export default function PlanningScene() {
   const [currentAdventureId, setCurrentAdventureId] = useState<string | null>(null);
   const [earnedCompletion, setEarnedCompletion] = useState<AdventureCompletion | null>(null);
   const [pendingGrowth, setPendingGrowth] = useState<PlanningGrowth | null>(null);
+  const [dailyStatus, setDailyStatus] = useState<DailyAdventureStatus>('coaching');
+  const [createdAt, setCreatedAt] = useState<string | null>(null);
+  const [revision, setRevision] = useState(0);
+  const [rewardAwarded, setRewardAwarded] = useState(false);
+  const [adventureCompleted, setAdventureCompleted] = useState(false);
+  const [revisionNotice, setRevisionNotice] = useState<string | null>(null);
 
   // Focus Mode State
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
@@ -107,6 +196,79 @@ export default function PlanningScene() {
   const [floatingXp, setFloatingXp] = useState<{ id: number; amount: number } | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const savedSession = loadDailyPlanningSession(dateKey);
+      if (!savedSession) {
+        setSessionLoaded(true);
+        return;
+      }
+
+      setHasDailySession(true);
+      setMessages(savedSession.messages.length > 0 ? savedSession.messages : defaultMessages);
+      setTasks(savedSession.tasks);
+      setCurrentAdventureId(savedSession.adventureId);
+      setPendingGrowth(savedSession.growth);
+      setDailyStatus(savedSession.status);
+      setCreatedAt(savedSession.createdAt);
+      setRevision(savedSession.revision);
+      setRewardAwarded(savedSession.rewardAwarded);
+      setAdventureCompleted(savedSession.adventureCompleted);
+      setAppState(savedSession.tasks.length > 0 ? 'journey' : 'chatting');
+      setJourneyReply(savedSession.status === 'completed'
+        ? "Today's Adventure is complete."
+        : savedSession.tasks.length > 0
+          ? "Today's Adventure is ready, and Sprout is still here."
+          : "I'm ready when you are!"
+      );
+
+      if (savedSession.status === 'completed' || savedSession.rewardAwarded) {
+        setEarnedCompletion(buildAdventureCompletion({
+          id: savedSession.adventureId,
+          adventureTitle: savedSession.planTitle,
+          completedTaskTitles: savedSession.tasks.filter((task) => task.status === 'completed').map((task) => task.title),
+          growth: savedSession.growth,
+        }));
+      }
+
+      setSessionLoaded(true);
+    }, 0);
+
+    return () => window.clearTimeout(timer);
+  }, [dateKey]);
+
+  useEffect(() => {
+    if (!sessionLoaded || !hasDailySession || !currentAdventureId || !createdAt) return;
+
+    saveDailyPlanningSession({
+      dateKey,
+      adventureId: currentAdventureId,
+      messages,
+      planTitle: "Today's Adventure",
+      tasks,
+      growth: pendingGrowth,
+      status: dailyStatus,
+      createdAt,
+      updatedAt: new Date().toISOString(),
+      revision,
+      rewardAwarded,
+      adventureCompleted,
+    });
+  }, [
+    adventureCompleted,
+    createdAt,
+    currentAdventureId,
+    dailyStatus,
+    dateKey,
+    hasDailySession,
+    messages,
+    pendingGrowth,
+    revision,
+    rewardAwarded,
+    sessionLoaded,
+    tasks,
+  ]);
 
   // Auto-scroll chat
   useEffect(() => {
@@ -144,12 +306,42 @@ export default function PlanningScene() {
 
   // --- HANDLERS ---
 
+  const buildCurrentPlanContext = () => {
+    if (!hasDailySession || !currentAdventureId || tasks.length === 0) return null;
+
+    return {
+      dateKey,
+      adventureId: currentAdventureId,
+      planTitle: "Today's Adventure",
+      status: dailyStatus,
+      revision,
+      rewardAwarded,
+      adventureCompleted,
+      tasks: tasks.map((task) => ({
+        id: task.id,
+        title: task.title,
+        estimatedMinutes: task.estimatedMinutes,
+        status: task.status,
+      })),
+      growth: pendingGrowth,
+    };
+  };
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inputValue.trim() || isTyping || appState !== 'chatting') return;
+    if (!inputValue.trim() || isTyping || appState === 'focus' || appState === 'planning') return;
 
     const userText = inputValue.trim();
+    const now = new Date().toISOString();
+    const adventureId = currentAdventureId ?? createDailyAdventureId(dateKey);
     const conversationHistory = buildPlanningHistory(messages, userText);
+    const currentPlan = buildCurrentPlanContext();
+    if (!hasDailySession) {
+      setHasDailySession(true);
+      setCreatedAt(now);
+      setCurrentAdventureId(adventureId);
+      setDailyStatus('coaching');
+    }
     setMessages(prev => [...prev, { id: Date.now().toString(), sender: 'user', text: userText }]);
     setInputValue('');
     setIsTyping(true);
@@ -162,7 +354,7 @@ export default function PlanningScene() {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ messages: conversationHistory }),
+        body: JSON.stringify({ messages: conversationHistory, currentPlan }),
       });
 
       if (!response.ok) {
@@ -173,37 +365,42 @@ export default function PlanningScene() {
       setIsTyping(false);
       setMessages(prev => [...prev, { id: `${Date.now()}-sprout`, sender: 'sprout', text: data.reply }]);
 
-      if (!data.finished) {
-        setTasks([]);
-        setPendingGrowth(null);
+      if (data.planAction === 'none') {
         setSproutEmotion('waiting');
-        setAppState('chatting');
+        setAppState(tasks.length > 0 ? 'journey' : 'chatting');
         return;
       }
 
+      if (dailyStatus === 'completed' || rewardAwarded || adventureCompleted) {
+        setSproutEmotion('waiting');
+        setAppState('journey');
+        return;
+      }
+
+      const effectivePlanAction: PlanningPlanAction = tasks.length > 0 ? 'revise' : data.planAction;
+      const nextRevision = revision + 1;
+      const nextTasks = effectivePlanAction === 'revise' && tasks.length > 0
+        ? mergeRevisedTasks(tasks, data.tasks, adventureId, nextRevision)
+        : buildTasksFromResponse(data.tasks, adventureId, nextRevision);
+
       setSproutEmotion('happy');
-      setCurrentAdventureId(`adventure-${Date.now()}`);
+      setCurrentAdventureId(adventureId);
       setEarnedCompletion(null);
-      setPendingGrowth(data.growth);
-
-      const categories: TaskCategory[] = ['Morning', 'Morning', 'Afternoon', 'Afternoon', 'Evening'];
-      const newTasks: Task[] = data.tasks.map((task, index) => ({
-        id: `t${index + 1}`,
-        title: task.title,
-        category: categories[index] ?? 'Evening',
-        difficulty: index === 0 ? 'easy' : 'medium',
-        estimatedTime: `${task.estimatedMinutes}m`,
-        status: 'idle',
-      }));
-
+      setPendingGrowth(data.growth ?? pendingGrowth);
       setJourneyReply(data.reply);
-      setTasks(newTasks);
+      setTasks(nextTasks);
+      setDailyStatus('active');
+      setRevision(nextRevision);
       setAppState('journey');
+      if (effectivePlanAction === 'revise') {
+        setRevisionNotice("Today's Adventure updated");
+        setTimeout(() => setRevisionNotice(null), 3000);
+      }
       setTimeout(() => setSproutEmotion('waiting'), 3000);
     } catch {
       setIsTyping(false);
       setSproutEmotion('waiting');
-      setAppState('chatting');
+      setAppState(tasks.length > 0 ? 'journey' : 'chatting');
       setMessages(prev => [
         ...prev,
         {
@@ -238,7 +435,7 @@ export default function PlanningScene() {
 
     const adventureIsComplete = updatedTasks.length > 0 && updatedTasks.every((task) => task.status === 'completed');
     const adventureAlreadyAwarded = currentAdventureId
-      ? growthState.adventures.some((adventure) => adventure.id === currentAdventureId)
+      ? rewardAwarded || adventureCompleted || growthState.adventures.some((adventure) => adventure.id === currentAdventureId)
       : false;
 
     if (adventureIsComplete && currentAdventureId && !adventureAlreadyAwarded) {
@@ -252,7 +449,14 @@ export default function PlanningScene() {
 
       completeAdventure(completion);
       setEarnedCompletion(completion);
+      setDailyStatus('completed');
+      setRewardAwarded(true);
+      setAdventureCompleted(true);
       setJourneyReply(`Adventure complete. You brought back a little ${careGiftLabels[completion.earnedCareGift]}.`);
+    } else if (adventureIsComplete && currentAdventureId) {
+      setDailyStatus('completed');
+      setRewardAwarded(true);
+      setAdventureCompleted(true);
     }
 
     const xpGain = 50;
@@ -453,8 +657,8 @@ export default function PlanningScene() {
           {renderSprout()}
 
           {/* STATE: CHATTING */}
-          {(appState === 'chatting' || appState === 'planning') && (
-            <div className="flex-1 overflow-y-auto px-4 sm:px-8 mt-4 scroll-smooth max-w-2xl mx-auto w-full">
+          {appState !== 'focus' && (
+            <div className={`${tasks.length > 0 ? 'flex-none max-h-[34vh]' : 'flex-1'} overflow-y-auto px-4 sm:px-8 mt-4 scroll-smooth max-w-2xl mx-auto w-full`}>
               <div className="space-y-6 flex flex-col">
                 {messages.map((msg) => (
                   <div key={msg.id} className={`flex w-full ${msg.sender === 'user' ? 'justify-end' : 'justify-start'} animate-[slide-up_0.4s_ease-out]`}>
@@ -487,11 +691,20 @@ export default function PlanningScene() {
           )}
 
           {/* STATE: JOURNEY (The Path) */}
-          {appState === 'journey' && (
+          {tasks.length > 0 && appState !== 'focus' && (
             <div className="flex-1 px-4 sm:px-8 mt-6 max-w-2xl mx-auto w-full animate-[slide-up_0.6s_ease-out]">
 
               <div className="bg-white/80 backdrop-blur-2xl rounded-[2.5rem] p-6 sm:p-8 shadow-[0_20px_50px_-15px_rgba(140,179,105,0.2)] border border-white">
-                <h2 className="text-2xl font-extrabold text-[#3D5A2B] mb-8 text-center tracking-tight">Today&apos;s Adventure</h2>
+                <h2 className="text-2xl font-extrabold text-[#3D5A2B] mb-2 text-center tracking-tight">Today&apos;s Adventure</h2>
+                <p className="text-center text-[#8CB369] text-xs font-bold uppercase tracking-widest mb-3">
+                  Built together with Sprout
+                </p>
+                {revisionNotice && (
+                  <p className="text-center text-[#3D5A2B]/70 text-sm font-bold mb-5 animate-[slide-up_0.4s_ease-out]">
+                    {revisionNotice}
+                  </p>
+                )}
+                {!revisionNotice && <div className="mb-8" />}
 
                 <div className="relative pl-6 sm:pl-10">
                   {/* The Vertical Path Line */}
@@ -631,8 +844,8 @@ export default function PlanningScene() {
 
         </main>
 
-        {/* Input Bar (Only visible when chatting) */}
-        {appState === 'chatting' && (
+        {/* Input Bar */}
+        {appState !== 'focus' && (
           <div className="fixed bottom-0 left-0 right-0 p-4 sm:p-6 bg-gradient-to-t from-[#F8F4EC] via-[#F8F4EC]/95 to-transparent z-40 pb-8 animate-[slide-up_0.5s_ease-out]">
             <div className="max-w-2xl mx-auto">
               <form onSubmit={handleSend} className="flex items-center gap-3 bg-white/90 backdrop-blur-2xl p-2.5 pl-6 rounded-[2.5rem] shadow-[0_15px_40px_-15px_rgba(61,90,43,0.2)] border-2 border-white focus-within:shadow-[0_20px_50px_-10px_rgba(140,179,105,0.3)] focus-within:border-[#DDEBCF] transition-all">
@@ -640,7 +853,7 @@ export default function PlanningScene() {
                   type="text"
                   value={inputValue}
                   onChange={(e) => setInputValue(e.target.value)}
-                  placeholder="Tell Sprout your plan..."
+                  placeholder={tasks.length > 0 ? 'Tell Sprout if something needs to change...' : 'Tell Sprout your plan...'}
                   className="flex-1 bg-transparent border-none outline-none text-[#3D5A2B] placeholder-[#8CB369]/60 font-semibold text-[1.1rem]"
                   disabled={isTyping}
                 />
