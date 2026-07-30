@@ -1,7 +1,22 @@
 {
   "name": "sprout-app",
   "version": "0.1.0",
+  "description": "An AI growth companion that helps children turn daily responsibilities into adaptive adventures and reflective growth stories.",
   "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jennyhu1215/sprout-ai-companion.git"
+  },
+  "keywords": [
+    "sprout",
+    "ai",
+    "children",
+    "executive-function",
+    "planning",
+    "adhd-support",
+    "growth",
+    "hackathon"
+  ],
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -9,10 +24,12 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@supabase/ssr": "^0.12.4",
+    "@supabase/supabase-js": "^2.111.0",
     "lottie-react": "^2.4.1",
     "lucide-react": "^1.27.0",
     "next": "16.2.10",
-    "openai": "^6.48.0",
+    "openai": "^6.49.0",
     "react": "19.2.4",
     "react-dom": "19.2.4"
   },

@@ -58,6 +58,53 @@ const growthTraits: GrowthTrait[] = [
   "planning",
 ];
 const careGifts: CareGiftId[] = ["sunshine", "kindness", "courage"];
+const MAX_CHAT_ATTEMPTS = 2;
+const RETRY_DELAY_MS = 600;
+const OPENAI_TIMEOUT_MS = 30_000;
+const TRANSIENT_HTTP_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
+const TRANSIENT_ERROR_CODES = new Set([
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "ECONNABORTED",
+  "EAI_AGAIN",
+  "ENOTFOUND",
+  "rate_limit_exceeded",
+  "server_error",
+]);
+
+type ChatFailureStage =
+  | "upstream request"
+  | "structured-output extraction"
+  | "JSON parsing"
+  | "schema validation"
+  | "application processing";
+
+type ChatErrorDetails = {
+  stage: ChatFailureStage;
+  attempt: number;
+  status?: number;
+  code?: string;
+  type?: string;
+  retryable: boolean;
+};
+
+class ChatRouteError extends Error {
+  readonly stage: ChatFailureStage;
+  readonly status?: number;
+  readonly code?: string;
+  readonly type?: string;
+  readonly retryable: boolean;
+
+  constructor(message: string, details: Omit<ChatErrorDetails, "attempt">) {
+    super(message);
+    this.name = "ChatRouteError";
+    this.stage = details.stage;
+    this.status = details.status;
+    this.code = details.code;
+    this.type = details.type;
+    this.retryable = details.retryable;
+  }
+}
 
 const responseSchema = {
   type: "object",
@@ -145,6 +192,90 @@ const responseSchema = {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+function readStringProperty(value: unknown, key: string): string | undefined {
+  if (!isRecord(value)) return undefined;
+  const property = value[key];
+  return typeof property === "string" ? property : undefined;
+}
+
+function readNumberProperty(value: unknown, key: string): number | undefined {
+  if (!isRecord(value)) return undefined;
+  const property = value[key];
+  return typeof property === "number" && Number.isFinite(property) ? property : undefined;
+}
+
+function getErrorMessage(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function getErrorName(error: unknown) {
+  return error instanceof Error ? error.name : typeof error;
+}
+
+function getErrorStatus(error: unknown) {
+  return readNumberProperty(error, "status");
+}
+
+function getErrorCode(error: unknown) {
+  return readStringProperty(error, "code");
+}
+
+function getErrorType(error: unknown) {
+  return readStringProperty(error, "type");
+}
+
+function isTransientError(error: unknown) {
+  const status = getErrorStatus(error);
+  if (status !== undefined) return TRANSIENT_HTTP_STATUSES.has(status);
+
+  const code = getErrorCode(error);
+  if (code && TRANSIENT_ERROR_CODES.has(code)) return true;
+
+  const name = getErrorName(error).toLowerCase();
+  const message = getErrorMessage(error).toLowerCase();
+  return (
+    name.includes("connection") ||
+    name.includes("timeout") ||
+    message.includes("network") ||
+    message.includes("socket") ||
+    message.includes("connection reset") ||
+    message.includes("timed out")
+  );
+}
+
+function toChatRouteError(error: unknown, stage: ChatFailureStage): ChatRouteError {
+  if (error instanceof ChatRouteError) return error;
+
+  return new ChatRouteError(getErrorMessage(error), {
+    stage,
+    status: getErrorStatus(error),
+    code: getErrorCode(error),
+    type: getErrorType(error),
+    retryable: stage === "upstream request" ? isTransientError(error) : false,
+  });
+}
+
+function logChatError(error: ChatRouteError, attempt: number, willRetry: boolean) {
+  const details = [
+    `attempt=${attempt}`,
+    `stage="${error.stage}"`,
+    `retry=${willRetry}`,
+    `name=${error.name}`,
+    `message="${error.message}"`,
+    error.status !== undefined ? `status=${error.status}` : null,
+    error.type ? `type=${error.type}` : null,
+    error.code ? `code=${error.code}` : null,
+  ].filter((item): item is string => item !== null);
+
+  console.error(`[api/chat] ${details.join(" ")}`);
+}
+
+function delay(ms: number) {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 }
 
 function isSproutChatRole(value: unknown): value is SproutChatRole {
@@ -397,10 +528,113 @@ function hasReasonableCoverage(response: SproutChatResponse, expectedCommitments
 
 export const runtime = "nodejs";
 
+async function createSproutChatResponse(
+  openai: OpenAI,
+  input: ResponseInputItem[],
+  expectedCommitments: string[],
+  currentPlan: CurrentPlanContext | null
+): Promise<SproutChatResponse> {
+  let responseOutputText = "";
+
+  try {
+    const response = await openai.responses.create({
+      model: "gpt-5.5",
+      instructions: systemPrompt,
+      input,
+      max_output_tokens: 1200,
+      store: false,
+      text: {
+        format: {
+          type: "json_schema",
+          name: "sprout_planning_coach_response",
+          strict: true,
+          schema: responseSchema,
+        },
+      },
+    });
+
+    responseOutputText = response.output_text;
+  } catch (error) {
+    throw toChatRouteError(error, "upstream request");
+  }
+
+  if (!responseOutputText.trim()) {
+    throw new ChatRouteError("AI response did not include output text.", {
+      stage: "structured-output extraction",
+      retryable: true,
+    });
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(responseOutputText);
+  } catch {
+    throw new ChatRouteError("AI response output text was not valid JSON.", {
+      stage: "JSON parsing",
+      retryable: true,
+    });
+  }
+
+  if (!isSproutChatResponse(parsed)) {
+    throw new ChatRouteError("AI response did not match the expected Sprout chat schema.", {
+      stage: "schema validation",
+      retryable: true,
+    });
+  }
+
+  if (!hasReasonableCoverage(parsed, expectedCommitments)) {
+    throw new ChatRouteError("AI response did not preserve the child's stated commitments.", {
+      stage: "schema validation",
+      retryable: true,
+    });
+  }
+
+  if (
+    (parsed.planAction === "create" && currentPlan && currentPlan.tasks.length > 0) ||
+    (parsed.planAction === "revise" && !currentPlan)
+  ) {
+    throw new ChatRouteError("AI response does not match planning state.", {
+      stage: "application processing",
+      retryable: false,
+    });
+  }
+
+  return parsed;
+}
+
+async function createSproutChatResponseWithRetry(
+  openai: OpenAI,
+  input: ResponseInputItem[],
+  expectedCommitments: string[],
+  currentPlan: CurrentPlanContext | null
+) {
+  let lastError: ChatRouteError | null = null;
+
+  for (let attempt = 1; attempt <= MAX_CHAT_ATTEMPTS; attempt += 1) {
+    try {
+      return await createSproutChatResponse(openai, input, expectedCommitments, currentPlan);
+    } catch (error) {
+      const chatError = toChatRouteError(error, "application processing");
+      const willRetry = chatError.retryable && attempt < MAX_CHAT_ATTEMPTS;
+      logChatError(chatError, attempt, willRetry);
+      lastError = chatError;
+
+      if (!willRetry) break;
+      await delay(RETRY_DELAY_MS);
+    }
+  }
+
+  throw lastError ?? new ChatRouteError("Sprout chat response failed.", {
+    stage: "application processing",
+    retryable: false,
+  });
+}
+
 export async function POST(request: Request) {
   const apiKey = process.env.OPENAI_API_KEY;
 
   if (!apiKey) {
+    console.error('[api/chat] attempt=0 stage="application processing" retry=false name=ConfigurationError message="OPENAI_API_KEY is not configured."');
     return Response.json({ error: "OPENAI_API_KEY is not configured." }, { status: 500 });
   }
 
@@ -414,68 +648,39 @@ export async function POST(request: Request) {
   }
 
   try {
-    const openai = new OpenAI({ apiKey });
-    const response = await openai.responses.create({
-      model: "gpt-5.5",
-      instructions: systemPrompt,
-      input: [
-        ...(currentPlan
-          ? [
-              {
-                role: "developer" as const,
-                content: `Current local daily adventure context: ${JSON.stringify(currentPlan)}. Preserve completed task status, preserve unrelated commitments, and never award rewards.`,
-              },
-            ]
-          : []),
-        ...(expectedCommitments.length > 0
-          ? [
-              {
-                role: "developer" as const,
-                content: `Still-relevant full-day commitments inferred from the child: ${JSON.stringify(expectedCommitments)}. The focus task may get extra support, but it does not replace the other commitments. For create or revise, coveredCommitments must include these unless the child explicitly removed or deferred one.`,
-              },
-            ]
-          : []),
-        ...messages.map<ResponseInputItem>((message) => ({
-          role: message.role,
-          content: message.content,
-        })),
-      ],
-      max_output_tokens: 1200,
-      store: false,
-      text: {
-        format: {
-          type: "json_schema",
-          name: "sprout_planning_coach_response",
-          strict: true,
-          schema: responseSchema,
-        },
-      },
-    });
-
-    if (!response.output_text) {
-      return Response.json({ error: "AI response did not include output text." }, { status: 502 });
-    }
-
-    const parsed: unknown = JSON.parse(response.output_text);
-
-    if (!isSproutChatResponse(parsed)) {
-      return Response.json({ error: "Invalid AI response." }, { status: 502 });
-    }
-
-    if (!hasReasonableCoverage(parsed, expectedCommitments)) {
-      return Response.json({ error: "AI response did not preserve the child's stated commitments." }, { status: 502 });
-    }
-
-    if (
-      (parsed.planAction === "create" && currentPlan && currentPlan.tasks.length > 0) ||
-      (parsed.planAction === "revise" && !currentPlan)
-    ) {
-      return Response.json({ error: "AI response does not match planning state." }, { status: 502 });
-    }
+    const openai = new OpenAI({ apiKey, maxRetries: 0, timeout: OPENAI_TIMEOUT_MS });
+    const input: ResponseInputItem[] = [
+      ...(currentPlan
+        ? [
+            {
+              role: "developer" as const,
+              content: `Current local daily adventure context: ${JSON.stringify(currentPlan)}. Preserve completed task status, preserve unrelated commitments, and never award rewards.`,
+            },
+          ]
+        : []),
+      ...(expectedCommitments.length > 0
+        ? [
+            {
+              role: "developer" as const,
+              content: `Still-relevant full-day commitments inferred from the child: ${JSON.stringify(expectedCommitments)}. The focus task may get extra support, but it does not replace the other commitments. For create or revise, coveredCommitments must include these unless the child explicitly removed or deferred one.`,
+            },
+          ]
+        : []),
+      ...messages.map<ResponseInputItem>((message) => ({
+        role: message.role,
+        content: message.content,
+      })),
+    ];
+    const parsed = await createSproutChatResponseWithRetry(openai, input, expectedCommitments, currentPlan);
 
     return Response.json(parsed);
   } catch (error) {
-    console.error("OpenAI planning coach request failed:", error instanceof Error ? error.message : "Unknown error");
-    return Response.json({ error: "Unable to create a Sprout response." }, { status: 500 });
+    const chatError = toChatRouteError(error, "application processing");
+    if (!(error instanceof ChatRouteError)) {
+      logChatError(chatError, 0, false);
+    }
+
+    const status = chatError.stage === "application processing" && !chatError.retryable ? 500 : 502;
+    return Response.json({ error: "Unable to create a Sprout response." }, { status });
   }
 }

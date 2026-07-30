@@ -3,14 +3,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useState } from 'react';
 import { buildMilestoneFromAdventure, emptyGiftInventory } from './growthLogic';
 import type { AdventureCompletion, CareCompletion, CareGiftId, GrowthMilestone, GrowthState, GrowthTrait } from './types';
-import { resetDailyPlanningSessions } from '@/features/planning/dailyPlanning';
 
 const STORAGE_KEY = 'sprout:growth-loop:v1';
 
 type GrowthAction =
   | { type: 'hydrate'; state: GrowthState }
   | { type: 'complete-adventure'; adventure: AdventureCompletion }
-  | { type: 'share-gift'; completion: CareCompletion };
+  | { type: 'share-gift'; completion: CareCompletion }
+  | { type: 'reset' };
 
 const initialGrowthState: GrowthState = {
   giftInventory: emptyGiftInventory,
@@ -45,6 +45,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function readNumber(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+}
+
+function isEmptyGrowthState(state: GrowthState) {
+  return (
+    state.currentAdventureId === null &&
+    state.adventures.length === 0 &&
+    state.milestones.length === 0 &&
+    state.giftInventory.sunshine === 0 &&
+    state.giftInventory.kindness === 0 &&
+    state.giftInventory.courage === 0
+  );
 }
 
 function parseAdventure(value: unknown): AdventureCompletion | null {
@@ -179,6 +190,9 @@ function growthReducer(state: GrowthState, action: GrowthAction): GrowthState {
       };
     }
 
+    case 'reset':
+      return initialGrowthState;
+
     default:
       return state;
   }
@@ -190,6 +204,7 @@ type GrowthContextValue = {
   currentAdventure: AdventureCompletion | null;
   completeAdventure: (adventure: AdventureCompletion) => void;
   shareCareGift: (completion: CareCompletion) => void;
+  resetGrowthState: () => void;
 };
 
 const GrowthContext = createContext<GrowthContextValue | null>(null);
@@ -214,6 +229,11 @@ export function GrowthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!hydrated) return;
+    if (isEmptyGrowthState(state)) {
+      window.localStorage.removeItem(STORAGE_KEY);
+      return;
+    }
+
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   }, [hydrated, state]);
 
@@ -223,6 +243,11 @@ export function GrowthProvider({ children }: { children: React.ReactNode }) {
 
   const shareCareGift = useCallback((completion: CareCompletion) => {
     dispatch({ type: 'share-gift', completion });
+  }, []);
+
+  const resetGrowthState = useCallback(() => {
+    resetGrowthDemoState();
+    dispatch({ type: 'reset' });
   }, []);
 
   const currentAdventure = useMemo(
@@ -237,8 +262,9 @@ export function GrowthProvider({ children }: { children: React.ReactNode }) {
       currentAdventure,
       completeAdventure,
       shareCareGift,
+      resetGrowthState,
     }),
-    [completeAdventure, currentAdventure, hydrated, shareCareGift, state]
+    [completeAdventure, currentAdventure, hydrated, resetGrowthState, shareCareGift, state]
   );
 
   return <GrowthContext.Provider value={value}>{children}</GrowthContext.Provider>;
@@ -255,5 +281,4 @@ export function useGrowth() {
 export function resetGrowthDemoState() {
   if (typeof window === 'undefined') return;
   window.localStorage.removeItem(STORAGE_KEY);
-  resetDailyPlanningSessions();
 }
