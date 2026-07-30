@@ -1,4 +1,6 @@
 // app/login/page.tsx
+import Link from 'next/link';
+
 export default function LoginPage() {
   return (
     <div className="min-h-screen bg-[#FAF7F0] flex flex-col items-center justify-center px-6 py-12">
@@ -17,18 +19,18 @@ export default function LoginPage() {
 
         {/* Login Buttons */}
         <div className="space-y-3">
-          <a
+          <Link
             href="/"
             className="block w-full bg-[#2D4A22] text-white text-center rounded-full py-3.5 font-medium hover:opacity-90 transition shadow-sm"
           >
             Enter as Child 🌱
-          </a>
-          <a
+          </Link>
+          <Link
             href="/parent"
             className="block w-full bg-white border border-[#E8E0D5] text-[#2D4A22] text-center rounded-full py-3.5 font-medium hover:bg-[#F0F7ED] transition"
           >
             Enter as Parent 👨‍👩‍👦
-          </a>
+          </Link>
         </div>
 
         {/* Footer */}

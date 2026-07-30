@@ -198,6 +198,7 @@ export default function PlanningScene() {
   const [floatingXp, setFloatingXp] = useState<{ id: number; amount: number } | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const chatRequestInFlightRef = useRef(false);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -335,8 +336,9 @@ export default function PlanningScene() {
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inputValue.trim() || isTyping || appState === 'focus' || appState === 'planning') return;
+    if (chatRequestInFlightRef.current || !inputValue.trim() || isTyping || appState === 'focus' || appState === 'planning') return;
 
+    chatRequestInFlightRef.current = true;
     const userText = inputValue.trim();
     const now = new Date().toISOString();
     const adventureId = currentAdventureId ?? createDailyAdventureId(dateKey);
@@ -416,6 +418,8 @@ export default function PlanningScene() {
           text: "Something got tangled while I was thinking. Let's try that step again.",
         },
       ]);
+    } finally {
+      chatRequestInFlightRef.current = false;
     }
   };
 
@@ -498,7 +502,7 @@ export default function PlanningScene() {
         sprout-anim-${sproutEmotion}
       `}>
         <Image
-          src="/sprout.png"
+          src="/sprout1.png"
           alt="Sprout"
           fill
           className="object-contain"

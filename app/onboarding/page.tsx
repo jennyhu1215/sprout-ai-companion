@@ -48,14 +48,14 @@ export default function OnboardingPage() {
                 Meet Your Child
               </h2>
               <p className="text-sm text-[#5A7D4A]">
-                Let's get to know who Sprout will grow with.
+                Let&apos;s get to know who Sprout will grow with.
               </p>
             </div>
 
             <div className="space-y-3">
               <div>
                 <label className="text-sm font-medium text-[#2D4A22] block mb-1">
-                  Child's Name
+                  Child&apos;s Name
                 </label>
                 <input
                   type="text"
@@ -134,7 +134,7 @@ export default function OnboardingPage() {
                 Any Challenges?
               </h2>
               <p className="text-sm text-[#5A7D4A]">
-                Sprout will offer extra support where it's needed.
+                Sprout will offer extra support where it&apos;s needed.
               </p>
             </div>
 
